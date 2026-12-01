@@ -1,2 +1,6 @@
-minimumReleaseAge: 1440 # Delays(minutes) updates until packages are at least 24 hours old 
+minimumReleaseAge: 1440 # Delays(minutes) updates until packages are at least 24 hours old
 
+allowBuilds:
+  '@parcel/watcher': true
+  esbuild: true
+  es5-ext: false
