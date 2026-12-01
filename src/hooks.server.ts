@@ -1,4 +1,5 @@
 import type { Handle } from '@sveltejs/kit';
+import { building } from '$app/environment';
 import { createTRPCHandle } from 'trpc-sveltekit';
 import { router } from '~/api/trpc_router';
 import { createContext } from '~/api/context';
@@ -12,7 +13,7 @@ export const handle: Handle = async ({ event, resolve }) => {
     return handle_trpc({ event, resolve });
   }
   // return resolve(event);
-  return svelteKitHandler({ event, resolve, auth });
+  return svelteKitHandler({ event, resolve, auth, building });
 };
 
 // buffer pollyfill for netlify

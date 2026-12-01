@@ -12,7 +12,9 @@ const config = {
     adapter:
       process.env.BUILD_MODE === 'vercel'
         ? adapter_vercel({
-            runtime: 'edge',
+            // Node.js runtime: better-auth 1.7 imports node:fs/os/path/crypto,
+            // which Edge Functions can't bundle
+            runtime: 'nodejs22.x',
             regions: ['sin1']
           })
         : adapter_netlify({
