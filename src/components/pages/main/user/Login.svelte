@@ -6,6 +6,14 @@
   import { createMutation } from '@tanstack/svelte-query';
   import Icon from '~/tools/Icon.svelte';
   import { GoogleIcon } from '~/components/icons';
+  import { AiOutlineGithub } from 'svelte-icons-pack/ai';
+
+  const social_sign_in = (provider: 'google' | 'github') =>
+    signIn.social({
+      provider,
+      callbackURL: `${window.location.origin}/`,
+      errorCallbackURL: `${window.location.origin}/`
+    });
 
   let username = $state(''); // 1st user(admin)
   let password = $state('');
@@ -67,15 +75,14 @@
       <span class="text-white">Login</span>
     </button>
   </form>
-  <div class="flex items-center justify-center">
+  <div class="grid grid-cols-1 items-center justify-center gap-y-2 sm:grid-cols-2 sm:gap-x-2">
     <button
-      onclick={async () => {
-        const data = await signIn.social({
-          provider: 'google',
-          callbackURL: `${window.location.origin}/`,
-          errorCallbackURL: `${window.location.origin}/`
-        });
-      }}
+      onclick={() => social_sign_in('github')}
+      class="btn flex gap-2 rounded-lg preset-outlined-tertiary-700-300 font-semibold"
+      ><Icon src={AiOutlineGithub} class="inline-block text-2xl" />Login with Github</button
+    >
+    <button
+      onclick={() => social_sign_in('google')}
       class="btn flex gap-2 rounded-lg preset-outlined-secondary-700-300 font-semibold"
       ><Icon src={GoogleIcon} class="inline-block text-[1.25rem]" />Login with Google</button
     >
