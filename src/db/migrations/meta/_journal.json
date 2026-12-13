@@ -1,12 +1,12 @@
 {
-  "version": "5",
-  "dialect": "pg",
+  "version": "7",
+  "dialect": "postgresql",
   "entries": [
     {
       "idx": 0,
-      "version": "5",
-      "when": 1739901600752,
-      "tag": "0000_absent_hellion",
+      "version": "7",
+      "when": 1797178359528,
+      "tag": "0000_common_doctor_strange",
       "breakpoints": true
     }
   ]
