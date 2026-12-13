@@ -1,13 +1,14 @@
 import { pgTable, serial, integer, text } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
-import { account, session, user } from './auth-schema';
-export * from './auth-schema';
+
+/*
+ * Users live in the shared auth server's database (PUBLIC_BETTER_AUTH_URL), so
+ * `categories.user_id` holds its user id but cannot carry a cross-database FK.
+ */
 
 export const categories = pgTable('categories', {
   id: serial('id').primaryKey(),
-  user_id: text('user_id')
-    .notNull()
-    .references(() => user.id, { onDelete: 'cascade' }),
+  user_id: text('user_id').notNull(), // auth server user id
   description: text('description').notNull()
 });
 
@@ -22,22 +23,7 @@ export const items = pgTable('items', {
 
 // relations
 
-export const userRelation = relations(user, ({ many }) => ({
-  categories: many(categories),
-  accounts: many(account),
-  sessions: many(session)
-}));
-
-export const accountRelation = relations(account, ({ one, many }) => ({
-  user: one(user, { fields: [account.userId], references: [user.id] })
-}));
-
-export const sessionRelation = relations(session, ({ one, many }) => ({
-  user: one(user, { fields: [session.userId], references: [user.id] })
-}));
-
-export const categoryRelation = relations(categories, ({ one, many }) => ({
-  user: one(user, { fields: [categories.user_id], references: [user.id] }),
+export const categoryRelation = relations(categories, ({ many }) => ({
   items: many(items)
 }));
 

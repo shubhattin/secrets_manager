@@ -1,13 +1,8 @@
 import { dbClient_ext as db, queryClient } from './client';
 import { readFile } from 'fs/promises';
 import { dbMode, take_input } from '~/tools/kry_server';
-import { categories, items, user, account } from '~/db/schema';
-import {
-  CategoriesSchemaZod,
-  ItemsSchemaZod,
-  UserSchemaZod,
-  AccountSchemaZod
-} from '~/db/schema_zod';
+import { categories, items } from '~/db/schema';
+import { CategoriesSchemaZod, ItemsSchemaZod } from '~/db/schema_zod';
 import { z } from 'zod';
 import { sql } from 'drizzle-orm';
 
@@ -29,30 +24,10 @@ const main = async () => {
 
   const data = z
     .object({
-      user: UserSchemaZod.array(),
-      account: AccountSchemaZod.array(),
       categories: CategoriesSchemaZod.array(),
       items: ItemsSchemaZod.array()
     })
     .parse(JSON.parse((await readFile(`./out/${in_file_name}`)).toString()));
-
-  // insertig users
-  try {
-    await db.delete(user);
-    await db.insert(user).values(data.user);
-    console.log('Successfully added values into table `users`');
-  } catch {
-    console.log('Failed to add values into table `users`');
-  }
-
-  // insertig account
-  try {
-    await db.delete(account);
-    await db.insert(account).values(data.account);
-    console.log('Successfully added values into table `users`');
-  } catch {
-    console.log('Failed to add values into table `users`');
-  }
 
   // insertig categories
   try {

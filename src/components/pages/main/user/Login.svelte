@@ -4,7 +4,6 @@
   import { signIn } from '$lib/auth-client';
   import { delay } from '~/tools/delay';
   import { createMutation } from '@tanstack/svelte-query';
-  import { AiOutlineGithub, AiOutlineGoogle } from 'svelte-icons-pack/ai';
   import Icon from '~/tools/Icon.svelte';
   import { GoogleIcon } from '~/components/icons';
 
@@ -68,22 +67,13 @@
       <span class="text-white">Login</span>
     </button>
   </form>
-  <div class="grid grid-cols-1 items-center justify-center gap-y-2 sm:grid-cols-2 sm:gap-x-2">
-    <button
-      onclick={async () => {
-        const data = await signIn.social({
-          provider: 'github',
-          callbackURL: '/'
-        });
-      }}
-      class="btn flex gap-2 rounded-lg preset-outlined-tertiary-700-300 font-semibold"
-      ><Icon src={AiOutlineGithub} class="inline-block text-2xl" />Login with Github</button
-    >
+  <div class="flex items-center justify-center">
     <button
       onclick={async () => {
         const data = await signIn.social({
           provider: 'google',
-          callbackURL: '/'
+          callbackURL: `${window.location.origin}/`,
+          errorCallbackURL: `${window.location.origin}/`
         });
       }}
       class="btn flex gap-2 rounded-lg preset-outlined-secondary-700-300 font-semibold"
