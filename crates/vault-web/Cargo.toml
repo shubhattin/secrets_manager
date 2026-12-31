@@ -1,0 +1,66 @@
+[package]
+name = "vault-web"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Everything that runs in the browser, compiled to WebAssembly by the root build.rs."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+vault-core = { path = "../vault-core" }
+js-sys = "0.3"
+serde = "1.0"
+serde_json = "1"
+# Must match `wasm-bindgen-cli-support` in the root Cargo.toml exactly.
+wasm-bindgen = "=0.2.132"
+wasm-bindgen-futures = "0.4"
+zeroize = "1.9"
+
+[dependencies.web-sys]
+version = "0.3"
+features = [
+    "Clipboard",
+    "Crypto",
+    "CssStyleDeclaration",
+    "Document",
+    "DomTokenList",
+    "DocumentFragment",
+    "DomParser",
+    "DomRect",
+    "DomStringMap",
+    "Element",
+    "Event",
+    "EventTarget",
+    "FormData",
+    "Headers",
+    "History",
+    "HtmlButtonElement",
+    "HtmlDialogElement",
+    "HtmlElement",
+    "HtmlFormElement",
+    "HtmlInputElement",
+    "HtmlTemplateElement",
+    "HtmlTextAreaElement",
+    "KeyboardEvent",
+    "Location",
+    "MediaQueryList",
+    "MouseEvent",
+    "Navigator",
+    "Node",
+    "NodeList",
+    "PageTransitionEvent",
+    "PointerEvent",
+    "PopStateEvent",
+    "Request",
+    "RequestInit",
+    "RequestRedirect",
+    "Response",
+    "SubmitEvent",
+    "SupportedType",
+    "Url",
+    "UrlSearchParams",
+    "VisibilityState",
+    "Window",
+]

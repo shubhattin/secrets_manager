@@ -1,0 +1,78 @@
+[package]
+name = "secrets_manager"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+vault-core = { path = "crates/vault-core" }
+dotenvy = "0.15"
+http = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+sea-orm = { version = "2.0", default-features = false, features = [
+    "macros",
+    "runtime-tokio-rustls",
+    "sqlx-postgres",
+] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
+# No `runtime` feature on purpose: see "Browser code" in AGENTS.md.
+topcoat = { version = "0.12.1", default-features = false, features = [
+    "asset",
+    "cookie",
+    "discover",
+    "font-fontsource",
+    "icon-iconify",
+    "router",
+    "serve",
+    "tailwind",
+    "view",
+] }
+
+# Vercel entry point only (`api/vercel.rs`): adapts `Router::handle` to
+# `vercel_runtime` and streams response bodies.
+bytes = "1"
+http-body = "1"
+http-body-util = "0.1"
+vercel_runtime = "2"
+
+[build-dependencies]
+topcoat = { version = "0.12.1", default-features = false, features = ["icon-iconify", "tailwind"] }
+# Must match `wasm-bindgen` in crates/vault-web exactly.
+wasm-bindgen-cli-support = "=0.2.132"
+
+# Local server: `topcoat dev --bin main` (or `cargo run --bin main` after `topcoat asset bundle`).
+[[bin]]
+name = "main"
+path = "src/main.rs"
+
+# Vercel function (see vercel.json and build.sh).
+[[bin]]
+name = "vercel"
+path = "api/vercel.rs"
+
+[workspace]
+members = ["crates/vault-core", "crates/vault-web", "migration", "tools/asset-bundle"]
+resolver = "3"
+
+# Speed up dev compiles while keeping file/line numbers in backtraces.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+# Favor fast Vercel deploys (4-core builder) over single-threaded fat LTO.
+[profile.release]
+opt-level = 2
+lto = false
+strip = "symbols"
+
+# crates/vault-web, built by build.rs: small enough to load with the page.
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
