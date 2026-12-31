@@ -60,7 +60,10 @@ async fn main() {
     std::process::exit(1);
   };
 
-  let schema = cli.database_schema.unwrap_or_else(|| "public".to_owned());
+  let schema = cli
+    .database_schema
+    .filter(|s| !s.trim().is_empty())
+    .unwrap_or_else(|| "public".to_owned());
 
   let connect_options = ConnectOptions::new(url)
     .set_schema_search_path(schema)

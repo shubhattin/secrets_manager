@@ -5,7 +5,7 @@
 
 use std::cell::RefCell;
 
-use vault_core::api::{DeleteItem, EditItem, Item, Rekey, RekeyItem, Sealed};
+use vault_core::api::{AddItem, DeleteItem, EditItem, Item, Rekey, RekeyItem, Sealed};
 use vault_core::crypto::{BoxKey, encrypt_checked, open_pair};
 use vault_core::text::{self, split_label};
 use wasm_bindgen::{JsCast, JsValue};
@@ -35,7 +35,26 @@ struct State {
   key: Option<BoxKey>,
   /// Every passkey that has worked since the last lock, tried on each box.
   keyring: Vec<BoxKey>,
+  /// Unsaved typing from before the box locked itself.
+  drafts: Vec<Draft>,
+  /// What the last failed save sent. Sending exactly that again lets the server
+  /// recognize a save that did arrive.
+  unanswered: Option<Unanswered>,
   last_input: f64,
+}
+
+/// An unsaved edit, encrypted like the item it belongs to.
+struct Draft {
+  /// `None` for a new item.
+  item: Option<i32>,
+  sealed: Sealed,
+}
+
+struct Unanswered {
+  box_id: i32,
+  item: Option<i32>,
+  key: BoxKey,
+  sealed: Sealed,
 }
 
 struct Entry {
@@ -91,6 +110,7 @@ impl State {
   fn lock(&mut self) {
     self.keyring.clear();
     self.key = None;
+    self.unanswered = None;
     let items = self.open.iter().map(|entry| entry.item.clone());
     self.sealed.extend(items);
     self.sealed.sort_by_key(|item| item.id);
@@ -126,6 +146,8 @@ pub fn mount() {
       .and_then(|id| id.parse().ok())
       .unwrap_or(0);
     state.key = None;
+    state.unanswered = None;
+    state.drafts.clear();
     state.open.clear();
     state.sealed = items.unwrap_or_default();
     for key in state.keyring.clone() {
@@ -175,6 +197,7 @@ fn refuse(form: &Element, field: &str, message: &str) {
 pub fn unlock(form: &HtmlFormElement) {
   if open_from(form, "passkey", "That passkey doesn't open this box.") {
     render();
+    restore_drafts();
   }
 }
 
@@ -183,6 +206,7 @@ pub fn unlock_strays(form: &HtmlFormElement) {
     // Not `render`: another item may be in the middle of being edited.
     add_missing_rows();
     render_counts();
+    restore_drafts();
   }
 }
 
@@ -190,12 +214,82 @@ fn open_from(form: &HtmlFormElement, field: &str, refusal: &str) -> bool {
   let mut passkey = take_passkey(field);
   let key = BoxKey::derive(&passkey);
   passkey.zeroize();
-  if with(|state| state.open_with(&key)) == 0 {
+  let opened = with(|state| {
+    // In a box without items yet, a draft is all there is to check against.
+    let opens_draft = state.sealed.is_empty()
+      && state.open.is_empty()
+      && state
+        .drafts
+        .iter()
+        .any(|d| open_sealed(&d.sealed, &key).is_some());
+    if opens_draft {
+      state.remember(&key);
+    }
+    state.open_with(&key) > 0 || opens_draft
+  });
+  if !opened {
     refuse(form, field, refusal);
     return false;
   }
   dom::show_error(form, "");
   true
+}
+
+fn open_sealed(sealed: &Sealed, key: &BoxKey) -> Option<(String, String)> {
+  open_pair(&sealed.description_encrypted, &sealed.text_encrypted, key).ok()
+}
+
+/// Encrypt what is being typed. False if that isn't possible right now.
+fn keep_drafts() -> bool {
+  for form in find_all(&document(), "[data-editor][data-dirty]") {
+    if form.has_attribute("inert") {
+      return false; // Being saved.
+    }
+    let item = row_of(&form).map(|(_, id)| id);
+    let (mut name, mut text) = (field_of(&form, "name"), field_of(&form, "text"));
+    let kept = with(|state| {
+      let key = match item {
+        Some(id) => state.entry(id)?.key.clone(),
+        None => state.key.clone()?,
+      };
+      let sealed = seal(&name, &text, &key).ok()?;
+      state.drafts.push(Draft { item, sealed });
+      Some(())
+    });
+    name.zeroize();
+    text.zeroize();
+    if kept.is_none() {
+      with(|state| state.drafts.clear());
+      return false;
+    }
+  }
+  true
+}
+
+/// Reopen the editors of the drafts that can be read now.
+fn restore_drafts() {
+  let ready = with(|state| {
+    let mut ready = Vec::new();
+    for draft in std::mem::take(&mut state.drafts) {
+      let key = match draft.item {
+        Some(id) => state.entry(id).map(|entry| &entry.key),
+        None => state.key.as_ref(),
+      };
+      match key.and_then(|key| open_sealed(&draft.sealed, key)) {
+        Some((name, text)) => ready.push((draft.item, name, text)),
+        None => state.drafts.push(draft),
+      }
+    }
+    ready
+  });
+  for (item, mut name, mut text) in ready {
+    if let Some(editor) = editor(&name, &text) {
+      let _ = editor.set_attribute("data-dirty", "");
+      place_editor(&editor, item);
+    }
+    name.zeroize();
+    text.zeroize();
+  }
 }
 
 /// Read a passkey typed twice.
@@ -238,13 +332,16 @@ pub fn lock_by_hand() {
   if has_unsaved() && !dom::confirm("You haven't saved your changes. Lock without saving?") {
     return;
   }
+  discard_edits();
   lock();
   focus_passkey();
 }
 
 fn lock() {
   with(State::lock);
+  dom::clear_toast();
   if by_id("box").is_some() {
+    dom::set_text(&document(), "#delete-item [data-item-name]", "");
     for dialog in find_all(&document(), "#box dialog[open]") {
       if let Some(dialog) = dialog.dyn_ref::<HtmlDialogElement>() {
         dialog.close();
@@ -259,6 +356,7 @@ fn lock() {
 
 /// The page is going away, maybe into the back/forward cache.
 pub fn forget_everything() {
+  with(|state| state.drafts.clear());
   lock();
 }
 
@@ -266,22 +364,28 @@ pub fn touch() {
   with(|state| state.last_input = js_sys::Date::now());
 }
 
-/// Unsaved typing is not thrown away: a box being edited stays open.
+/// Unsaved typing comes back when the box is opened again.
 pub fn lock_if_idle() {
   let idle =
     with(|state| !state.keyring.is_empty() && js_sys::Date::now() - state.last_input > IDLE_MS);
-  if idle && !has_unsaved() {
-    lock();
-    toast("Locked after five minutes without use.");
+  if !idle || !keep_drafts() {
+    return;
   }
+  lock();
+  toast(if has_unsaved() {
+    "Locked after five minutes without use. Your unsaved typing comes back when you open it."
+  } else {
+    "Locked after five minutes without use."
+  });
 }
 
 pub fn has_unsaved() -> bool {
-  find(&document(), "[data-editor][data-dirty]").is_some()
+  with(|state| !state.drafts.is_empty()) || find(&document(), "[data-editor][data-dirty]").is_some()
 }
 
 /// The user agreed to leave; don't let `beforeunload` ask again.
 pub fn discard_edits() {
+  with(|state| state.drafts.clear());
   for editor in find_all(&document(), "[data-editor][data-dirty]") {
     let _ = editor.remove_attribute("data-dirty");
   }
@@ -297,7 +401,7 @@ fn render() {
   with(|state| {
     let shown = if state.key.is_some() {
       "open"
-    } else if state.sealed.is_empty() {
+    } else if state.sealed.is_empty() && state.drafts.is_empty() {
       "new"
     } else {
       "locked"
@@ -337,8 +441,21 @@ fn render_counts() {
     };
     dom::set_text(&strays, "[data-title]", &title);
   }
+  filter_items();
+}
+
+/// Names are looked up here rather than kept in attributes of the page.
+pub fn filter_items() {
   let query = find(&document(), "#item-tools [data-filter]").map(|f| dom::value(&f));
-  dom::filter("#items > li", &query.unwrap_or_default());
+  let name = |row: &HtmlElement| {
+    if find(row, "[data-editor]").is_some() {
+      return None;
+    }
+    let (_, id) = row_of(row)?;
+    with(|state| state.entry(id).map(|entry| entry.name.clone()))
+  };
+  let rows = find_all(&document(), "#items > li");
+  dom::filter(rows, name, &query.unwrap_or_default(), "items-none");
 }
 
 /// Insert rows for open items that have none yet, in order, leaving the rest alone.
@@ -364,7 +481,6 @@ fn add_missing_rows() {
 fn item_row(entry: &Entry) -> Option<HtmlElement> {
   let row = dom::from_template("tpl-item")?;
   let _ = row.set_attribute("data-id", &entry.item.id.to_string());
-  let _ = row.set_attribute("data-search", &entry.name);
   // The old app let names be blank.
   let name = match entry.name.trim() {
     "" => "(no name)",
@@ -495,6 +611,26 @@ fn editor(name: &str, text: &str) -> Option<HtmlElement> {
   Some(editor)
 }
 
+fn field_of(form: &Element, name: &str) -> String {
+  find(form, &format!("[data-field={name}]")).map_or_else(String::new, |f| dom::value(&f))
+}
+
+/// Put `editor` in the row of `item`, or in the place for new items.
+fn place_editor(editor: &HtmlElement, item: Option<i32>) {
+  let place = match item {
+    Some(id) => find(&document(), &format!("#items > li[data-id=\"{id}\"]")),
+    None => by_id("new-item"),
+  };
+  let Some(place) = place else { return };
+  if item.is_some() {
+    place.set_class_name("");
+  } else {
+    let _ = editor.class_list().add_1("mt-6");
+  }
+  place.set_text_content(None);
+  let _ = place.append_child(editor);
+}
+
 fn focus_editor(editor: &HtmlElement, field: &str) {
   if let Some(field) = find(editor, &format!("[data-field={field}]")) {
     let _ = field.focus();
@@ -510,14 +646,13 @@ pub fn add_item() {
     return;
   }
   if let Some(editor) = editor("", "") {
-    let _ = editor.class_list().add_1("mt-6");
-    let _ = slot.append_child(&editor);
+    place_editor(&editor, None);
     focus_editor(&editor, "name");
   }
 }
 
 pub fn edit_item(control: &HtmlElement) {
-  let Some((row, id)) = row_of(control) else {
+  let Some((_, id)) = row_of(control) else {
     return;
   };
   let editor = with(|state| {
@@ -525,11 +660,7 @@ pub fn edit_item(control: &HtmlElement) {
     editor(&entry.name, &entry.text)
   });
   if let Some(editor) = editor {
-    // Without this a search would hide the row while it is being edited.
-    let _ = row.remove_attribute("data-search");
-    row.set_class_name("");
-    row.set_text_content(None);
-    let _ = row.append_child(&editor);
+    place_editor(&editor, Some(id));
     focus_editor(&editor, "text");
   }
 }
@@ -594,10 +725,10 @@ fn seal(name: &str, text: &str, key: &BoxKey) -> Result<Sealed, String> {
 }
 
 pub fn save_item(form: HtmlFormElement) {
-  let field = |name: &str| {
-    find(&form, &format!("[data-field={name}]")).map_or_else(String::new, |f| dom::value(&f))
-  };
-  let (name, text) = (field("name").trim().to_owned(), field("text"));
+  let (name, text) = (
+    field_of(&form, "name").trim().to_owned(),
+    field_of(&form, "text"),
+  );
   if name.is_empty() {
     refuse(&form, "", "Give it a name.");
     focus_editor(&form, "name");
@@ -605,6 +736,7 @@ pub fn save_item(form: HtmlFormElement) {
   }
   let row = row_of(&form);
   // An existing item keeps the passkey it was opened with.
+  let item = row.as_ref().map(|(_, id)| *id);
   let plan = with(|state| {
     let (key, base) = match &row {
       Some((_, id)) => {
@@ -613,10 +745,26 @@ pub fn save_item(form: HtmlFormElement) {
       }
       None => (state.key.clone()?, String::new()),
     };
-    Some((state.box_id, key, base))
+    let sealed = state.unanswered.take().filter(|sent| {
+      (sent.box_id, sent.item) == (state.box_id, item)
+        && sent.key == key
+        && open_sealed(&sent.sealed, &key).is_some_and(|(n, t)| n == name && t == text)
+    });
+    let sealed = match sealed {
+      Some(sent) => Ok(sent.sealed),
+      None => seal(&name, &text, &key),
+    };
+    let known = state.open.iter().map(|entry| &entry.item);
+    let known = known.chain(&state.sealed);
+    let known = known.map(|i| (i.id, i.sealed.revision())).collect();
+    Some((state.box_id, key, base, sealed, known))
   });
-  let Some((box_id, key, base)) = plan else {
+  let Some((box_id, key, base, sealed, known)) = plan else {
     return;
+  };
+  let sealed = match sealed {
+    Ok(sealed) => sealed,
+    Err(message) => return dom::show_error(&form, &message),
   };
   dom::show_error(&form, "");
   dom::set_busy(&form, true);
@@ -625,7 +773,7 @@ pub fn save_item(form: HtmlFormElement) {
   let _ = form.toggle_attribute_with_force("inert", true);
   spawn(async move {
     let saved = async {
-      let sealed = seal(&name, &text, &key)?;
+      let sealed = sealed.clone();
       let url = format!("/api/boxes/{box_id}/items");
       match &row {
         Some((_, id)) => {
@@ -636,7 +784,7 @@ pub fn save_item(form: HtmlFormElement) {
           net::post::<()>(&format!("{url}/{id}"), &edit).await?;
           Ok(Item { id: *id, sealed })
         }
-        None => net::post::<Item>(&url, &sealed).await,
+        None => net::post::<Item>(&url, &AddItem { known, sealed }).await,
       }
     };
     let saved: Result<Item, String> = saved.await;
@@ -670,8 +818,23 @@ pub fn save_item(form: HtmlFormElement) {
         }
         toast("Saved.");
       }
-      Err(message) if form.is_connected() => dom::show_error(&form, &message),
-      Err(message) => toast(&message),
+      Err(message) => {
+        with(|state| {
+          if state.box_id == box_id && state.key.is_some() {
+            state.unanswered = Some(Unanswered {
+              box_id,
+              item,
+              key,
+              sealed,
+            });
+          }
+        });
+        if form.is_connected() {
+          dom::show_error(&form, &message);
+        } else {
+          toast(&message);
+        }
+      }
     }
   });
 }
@@ -753,6 +916,41 @@ pub fn delete_item(form: HtmlFormElement) {
         toast("Deleted.");
       }
       Err(message) => dom::show_error(&form, &message),
+    }
+  });
+}
+
+/// Delete the items no passkey has opened.
+pub fn delete_strays(form: HtmlFormElement) {
+  let (box_id, items) = with(|state| (state.box_id, state.sealed.clone()));
+  dom::set_busy(&form, true);
+  dom::show_error(&form, "");
+  spawn(async move {
+    let mut failed = None;
+    for item in items {
+      let url = format!("/api/boxes/{box_id}/items/{}/delete", item.id);
+      let base = item.sealed.revision();
+      if let Err(message) = net::post::<()>(&url, &DeleteItem { base }).await {
+        failed = Some(message);
+        break;
+      }
+      with(|state| {
+        if state.box_id == box_id {
+          state.sealed.retain(|i| i.id != item.id);
+        }
+      });
+    }
+    dom::set_busy(&form, false);
+    if !form.is_connected() {
+      return;
+    }
+    render_counts();
+    match failed {
+      Some(message) => dom::show_error(&form, &message),
+      None => {
+        close_dialog("delete-strays");
+        toast("Deleted.");
+      }
     }
   });
 }

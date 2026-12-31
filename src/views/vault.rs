@@ -132,7 +132,7 @@ pub async fn wall_page(
                         placeholder="Find a box"
                         aria-label="Find a box"
                         autocomplete="off"
-                        data-filter="#wall > li"
+                        data-filter="boxes"
                     }
                 )
             }
@@ -169,7 +169,7 @@ pub async fn wall_page(
         } else {
             <ul id="wall" class="wall wall-large mt-8">
                 for b in boxes {
-                    <li data-search=(&b.name)>
+                    <li data-name=(&b.name)>
                         <a
                             href=(format!("/vault/{}", b.id))
                             class="door"
@@ -390,7 +390,7 @@ async fn open_panel(cx: &Cx) -> Result<impl View> {
                     placeholder="Find an item"
                     aria-label="Find an item"
                     autocomplete="off"
-                    data-filter="#items > li"
+                    data-filter="items"
                 }
             )
             button(
@@ -437,6 +437,12 @@ async fn open_panel(cx: &Cx) -> Result<impl View> {
             attrs: attributes! { type="submit" class="h-11 w-full" },
             "Open these items"
         )
+        <button
+            (opens(cx, "delete-strays"))
+            class="cursor-pointer self-start rounded-md text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+            "Lost their passkey? Delete them"
+        </button>
     </form>
 })
 }
@@ -517,6 +523,24 @@ async fn box_dialogs(cx: &Cx, id: i32, name: &str, items: usize) -> Result<impl 
                     variant: ButtonVariant::Destructive,
                     attrs: attributes! { type="submit" },
                     "Delete item"
+                )
+            </div>
+        </form>
+    )
+    modal(
+        id: "delete-strays",
+        title: "Delete locked items",
+        <form data-submit="delete-strays" class="mt-3 flex flex-col gap-6">
+            <p class="text-muted-foreground">
+                "This deletes every item in this box that is still locked. You haven't seen what's in them, and it can't be undone."
+            </p>
+            <p data-error="" class="alert" role="alert" hidden=""></p>
+            <div class="flex justify-end gap-2">
+                modal_cancel(id: "delete-strays")
+                button(
+                    variant: ButtonVariant::Destructive,
+                    attrs: attributes! { type="submit" },
+                    "Delete locked items"
                 )
             </div>
         </form>

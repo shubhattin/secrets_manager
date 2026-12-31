@@ -17,7 +17,10 @@ projects `rent_record` and `links_tool` use the same stack and layout.
   refuse to run, because they would drop the secrets.
 - Writes to items name the revision they are based on (`Sealed::revision`, the IVs)
   and are refused when the row has moved on. Changing a passkey replaces all items
-  of a box in one transaction, or none.
+  of a box in one transaction, or none. Adding an item names the items the tab
+  knows, so a tab from before a passkey change can't add one under the old passkey.
+- Every write locks its box row first (`lock_items`). Sending the same ciphertext
+  again counts as a retry, not as a second write.
 - `encrypt_checked` decrypts what it just encrypted before anything is sent.
 
 ## Rules that keep secrets in the browser
@@ -27,7 +30,10 @@ projects `rent_record` and `links_tool` use the same stack and layout.
 - Passkey inputs have no `name`, so a form can't submit them even if the
   WebAssembly fails to load.
 - Decrypted text goes into the page as text nodes and input values, never as HTML,
-  and only while it is shown.
+  and only while it is shown. Not into attributes: `vault::filter_items` looks names
+  up in `STATE`. `lock` must leave nothing readable behind, dialogs and toast
+  included.
+- Locking by itself keeps unsaved typing as encrypted drafts (`Draft`).
 - Every `/api/boxes/*` route calls `require_user` and limits its queries to that
   user's boxes. Topcoat's `OriginPolicy` refuses cross-site posts.
 - `features::security` sets a CSP without inline scripts or styles. That rules out

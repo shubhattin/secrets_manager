@@ -38,6 +38,16 @@ impl Sealed {
   }
 }
 
+/// `POST /api/boxes/{box}/items`: add an item.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AddItem {
+  /// Id and [`Sealed::revision`] of the items the browser knows in this box. If
+  /// the box has items and none of these is current, its passkey was probably
+  /// changed in another tab, and the new item would be under the old one.
+  pub known: Vec<(i32, String)>,
+  pub sealed: Sealed,
+}
+
 /// `POST /api/boxes/{box}/items/{item}`: replace an item's contents.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct EditItem {

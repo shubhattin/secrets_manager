@@ -17,7 +17,8 @@ Sign-in goes through the shared auth server (`PUBLIC_BETTER_AUTH_URL`, repo
 - Item names and contents: AES-256-CBC, key = SHA-256 of the passkey. This is the
   format of the earlier SvelteKit app, kept so that existing data stays readable.
 - Box names are stored as plain text, and the number of items per box is visible.
-- The passkey is never sent or stored. Forgotten means lost.
+- The passkey is never sent or stored. Forgotten means lost. Browsers may still
+  offer to remember it like any password; decline if you don't want that.
 - The key is one fast, unsalted hash, so someone holding the database could try
   very many passkeys per second. Short passkeys don't survive that; several
   random words do.

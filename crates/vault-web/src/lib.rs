@@ -113,6 +113,7 @@ fn on_submit(event: SubmitEvent) {
     "choose-passkey" => vault::choose_passkey(&form),
     "save-item" => vault::save_item(form),
     "delete-item" => vault::delete_item(form),
+    "delete-strays" => vault::delete_strays(form),
     "rekey" => vault::rekey(form),
     "in-place" => nav::submit(form),
     "theme" => nav::switch_theme(&form, submitter),
@@ -124,8 +125,14 @@ fn on_input(event: Event) {
   let Some(target) = dom::target(&event) else {
     return;
   };
-  if let Some(selector) = target.get_attribute("data-filter") {
-    dom::filter(&selector, &dom::value(&target));
+  match target.get_attribute("data-filter").as_deref() {
+    Some("boxes") => {
+      let rows = dom::find_all(&document(), "#wall > li");
+      let name = |row: &HtmlElement| row.get_attribute("data-name");
+      dom::filter(rows, name, &dom::value(&target), "wall-empty");
+    }
+    Some("items") => vault::filter_items(),
+    _ => {}
   }
   if let Some(meter) = target
     .get_attribute("data-meter")

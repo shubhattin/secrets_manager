@@ -129,22 +129,23 @@ pub fn set_busy(form: &Element, busy: bool) {
   }
 }
 
-/// Hide the elements matching `selector` whose `data-search` doesn't contain
-/// `query`. Elements without one (an item being edited) stay and count as shown.
-pub fn filter(selector: &str, query: &str) {
+/// Hide the rows whose name doesn't contain `query`, and show the element `empty`
+/// if none is left. Rows without a name (being edited) stay.
+pub fn filter(
+  rows: Vec<HtmlElement>,
+  name: impl Fn(&HtmlElement) -> Option<String>,
+  query: &str,
+  empty: &str,
+) {
   let query = query.trim().to_lowercase();
-  let (mut shown, mut total) = (0, 0);
-  for element in find_all(&document(), selector) {
-    let matches = element
-      .get_attribute("data-search")
-      .is_none_or(|text| text.to_lowercase().contains(&query));
-    element.set_hidden(!matches);
-    total += 1;
-    shown += u32::from(matches);
+  let any = !rows.is_empty();
+  let mut shown = false;
+  for row in rows {
+    let matches = name(&row).is_none_or(|name| name.to_lowercase().contains(&query));
+    row.set_hidden(!matches);
+    shown |= matches;
   }
-  let none = total > 0 && shown == 0;
-  show("wall-empty", none);
-  show("items-none", none);
+  show(empty, any && !shown);
 }
 
 /// Listen for as long as the page lives.
@@ -213,7 +214,15 @@ pub fn toast(message: &str) {
     sleep(4000).await;
     // Leave a newer toast alone.
     if TOASTS.get() == mine {
-      toast.set_hidden(true);
+      clear_toast();
     }
   });
+}
+
+/// Its text can hold a label from an item, so it doesn't stay behind.
+pub fn clear_toast() {
+  if let Some(toast) = by_id("toast") {
+    toast.set_hidden(true);
+    set_text(&toast, "[data-text]", "");
+  }
 }

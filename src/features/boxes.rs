@@ -13,8 +13,8 @@
 use std::collections::HashMap;
 
 use sea_orm::{
-  ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, DbErr, EntityTrait,
-  PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, TransactionTrait,
+  ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseTransaction, DbErr, EntityTrait,
+  PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Select, TransactionTrait,
 };
 use serde::Deserialize;
 use topcoat::{
@@ -27,7 +27,7 @@ use topcoat::{
     path_param, route,
   },
 };
-use vault_core::api::{DeleteItem, EditItem, Item, Refusal, Rekey, Reply, Sealed};
+use vault_core::api::{AddItem, DeleteItem, EditItem, Item, Refusal, Rekey, Reply, Sealed};
 use vault_core::text::clean_box_name;
 
 use crate::entities::{categories, items};
@@ -127,15 +127,28 @@ pub async fn items_of(cx: &Cx, box_id: i32) -> Result<Vec<Item>> {
   Ok(rows.into_iter().map(sealed).collect())
 }
 
-async fn owned(
-  db: &impl ConnectionTrait,
+/// The box, if it is this user's.
+fn owned(user_id: &str, box_id: i32) -> Select<categories::Entity> {
+  categories::Entity::find_by_id(box_id).filter(categories::Column::UserId.eq(user_id))
+}
+
+/// Lock a box and load its items. Writes to a box wait for each other this way,
+/// so its passkey can't change halfway through one.
+async fn lock_items(
+  txn: &DatabaseTransaction,
   user_id: &str,
   box_id: i32,
-) -> std::result::Result<Option<categories::Model>, DbErr> {
-  categories::Entity::find_by_id(box_id)
-    .filter(categories::Column::UserId.eq(user_id))
-    .one(db)
+) -> std::result::Result<Vec<Item>, Refusal> {
+  let row = owned(user_id, box_id).lock_exclusive().one(txn).await;
+  if row.map_err(unavailable("lock box"))?.is_none() {
+    return Err(Refusal::NoSuchBox);
+  }
+  let rows = items::Entity::find()
+    .filter(items::Column::CategoryId.eq(box_id))
+    .all(txn)
     .await
+    .map_err(unavailable("load items"))?;
+  Ok(rows.into_iter().map(sealed).collect())
 }
 
 // ---------------------------------------------------------------------------
@@ -190,8 +203,11 @@ pub struct DeleteForm {
 pub async fn delete(cx: &Cx, Form(form): Form<DeleteForm>) -> Result<SeeOther> {
   let user = require_user(cx).await?;
   let id = *box_id(cx)?;
-  let db = db(cx);
-  let Some(row) = owned(db, &user.id, id)
+  let txn = db(cx).begin().await.map_err(page_error("begin"))?;
+  // Locked, so that an item added right now can't be deleted unconfirmed.
+  let Some(row) = owned(&user.id, id)
+    .lock_exclusive()
+    .one(&txn)
     .await
     .map_err(page_error("load box"))?
   else {
@@ -199,16 +215,17 @@ pub async fn delete(cx: &Cx, Form(form): Form<DeleteForm>) -> Result<SeeOther> {
   };
   let count = items::Entity::find()
     .filter(items::Column::CategoryId.eq(id))
-    .count(db)
+    .count(&txn)
     .await
     .map_err(page_error("count items"))?;
   if count > 0 && !same_name(&form.confirm, &row.description) {
     return Ok(see_other(format!("/vault/{id}?error=confirm")));
   }
   categories::Entity::delete_by_id(id)
-    .exec(db)
+    .exec(&txn)
     .await
     .map_err(page_error("delete box"))?;
+  txn.commit().await.map_err(page_error("commit"))?;
   Ok(see_other("/vault"))
 }
 
@@ -222,19 +239,27 @@ fn same_name(typed: &str, name: &str) -> bool {
 // ---------------------------------------------------------------------------
 
 #[route(POST "/api/boxes/{box_id}/items", with(BodyLimit::max(MAX_BODY)))]
-pub async fn add_item(cx: &Cx, Json(new): Json<Sealed>) -> Result<Json<Reply<Item>>> {
+pub async fn add_item(cx: &Cx, Json(new): Json<AddItem>) -> Result<Json<Reply<Item>>> {
   let user = require_user(cx).await?;
   let id = *box_id(cx)?;
   Ok(Json(insert(db(cx), &user.id, id, new).await))
 }
 
-async fn insert(db: &DbPool, user_id: &str, box_id: i32, new: Sealed) -> Reply<Item> {
+async fn insert(db: &DbPool, user_id: &str, box_id: i32, request: AddItem) -> Reply<Item> {
+  let new = request.sealed;
   if !new.is_well_formed() {
     return Err(Refusal::Malformed);
   }
-  let owner = owned(db, user_id, box_id).await;
-  if owner.map_err(unavailable("load box"))?.is_none() {
-    return Err(Refusal::NoSuchBox);
+  let txn = db.begin().await.map_err(unavailable("begin"))?;
+  let current = lock_items(&txn, user_id, box_id).await?;
+  // The same ciphertext again is a retry whose first answer got lost.
+  if let Some(item) = current.iter().find(|item| item.sealed == new) {
+    return Ok(item.clone());
+  }
+  let known: HashMap<i32, String> = request.known.into_iter().collect();
+  let up_to_date = |item: &Item| known.get(&item.id) == Some(&item.sealed.revision());
+  if !current.is_empty() && !current.iter().any(up_to_date) {
+    return Err(Refusal::Changed);
   }
   let row = items::ActiveModel {
     category_id: Set(box_id),
@@ -242,7 +267,8 @@ async fn insert(db: &DbPool, user_id: &str, box_id: i32, new: Sealed) -> Reply<I
     text_encrypted: Set(new.text_encrypted),
     ..Default::default()
   };
-  let row = row.insert(db).await.map_err(unavailable("add item"))?;
+  let row = row.insert(&txn).await.map_err(unavailable("add item"))?;
+  txn.commit().await.map_err(unavailable("commit"))?;
   Ok(sealed(row))
 }
 
@@ -321,33 +347,23 @@ pub async fn apply(
   }
   // Dropping `txn` on any early return rolls it back.
   let txn = db.begin().await.map_err(unavailable("begin"))?;
-  // Locks the box: writes to it wait for each other, and new items (whose foreign
-  // key needs this row) can't slip in while the passkey changes.
-  let owner = categories::Entity::find_by_id(box_id)
-    .filter(categories::Column::UserId.eq(user_id))
-    .lock_exclusive()
-    .one(&txn)
-    .await;
-  if owner.map_err(unavailable("lock box"))?.is_none() {
-    return Err(Refusal::NoSuchBox);
-  }
-  let rows = items::Entity::find()
-    .filter(items::Column::CategoryId.eq(box_id))
-    .all(&txn)
-    .await
-    .map_err(unavailable("load items"))?;
+  let rows = lock_items(&txn, user_id, box_id).await?;
   let count = rows.len();
   // `remove` below also refuses the same item twice.
   let mut current: HashMap<i32, String> = rows
     .into_iter()
-    .map(sealed)
     .map(|item| (item.id, item.sealed.revision()))
     .collect();
   if scope == Scope::All && changes.len() != count {
     return Err(Refusal::Changed);
   }
   for change in changes {
-    if current.remove(&change.id).as_ref() != Some(&change.base) {
+    let found = current.remove(&change.id);
+    // Already there: a retry whose first answer got lost.
+    if change.to.is_some() && found == change.to.as_ref().map(Sealed::revision) {
+      continue;
+    }
+    if found.as_ref() != Some(&change.base) {
       return Err(Refusal::Changed);
     }
     let written = match change.to {
