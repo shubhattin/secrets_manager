@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "Secrets",
+  "short_name": "Secrets",
+  "start_url": "/vault",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#1f6350",
+  "background_color": "#0f1a18",
+  "icons": [
+    { "src": "/img/icon_192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/img/icon_512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/img/icon_maskable_192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/img/icon_maskable_512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

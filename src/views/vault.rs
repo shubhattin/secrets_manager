@@ -1,0 +1,670 @@
+//! `/vault` and `/vault/{box_id}`.
+//!
+//! The box page carries the encrypted items in `data-items`. `crates/vault-web`
+//! decrypts them, switches `#box`'s `data-state` (`locked`, `new`, `open`; the
+//! `.when-*` classes show the matching parts) and fills copies of the
+//! `<template>`s here, so all markup stays in this file. It finds things by the
+//! ids and `data-*` attributes below: keep both sides in step.
+
+use topcoat::{
+  Result,
+  context::Cx,
+  icon::{icon, iconify::iconify_icon},
+  router::href,
+  view::{View, attributes, component, view},
+};
+use vault_core::api::Item;
+use vault_core::text::BOX_NAME_MAX;
+
+use crate::components::button::{ButtonSize, ButtonVariant, button};
+use crate::components::door::door_leaf;
+use crate::components::floating::FloatingAlign;
+use crate::components::header::site_header;
+use crate::components::input::input;
+use crate::components::label::label;
+use crate::components::modal::{modal, modal_cancel, opens};
+use crate::components::passkey::passkey_field;
+use crate::components::popover::{popover, popover_content, popover_trigger};
+use crate::features::auth::User;
+use crate::features::boxes::{self, BoxSummary, box_id};
+
+fn count_label(items: u64) -> String {
+  match items {
+    0 => "Empty".to_owned(),
+    1 => "1 item".to_owned(),
+    n => format!("{n} items"),
+  }
+}
+
+#[component]
+async fn alert(cx: &Cx, text: Option<&str>) -> Result<impl View> {
+  Ok(view! {
+    if let Some(text) = text {
+        <p class="alert mb-6" role="alert">
+            icon(
+                data: iconify_icon!("lucide:circle-alert"),
+                attrs: attributes! { class="size-4 shrink-0" }
+            )
+            (text)
+        </p>
+    }
+})
+}
+
+/// Shown if the browser code can't run (no scripts, or it failed to load).
+#[component]
+async fn needs_browser_code(cx: &Cx) -> Result<impl View> {
+  Ok(view! {
+    <noscript>
+        <p class="alert mb-6">"Boxes can only be opened with JavaScript turned on."</p>
+    </noscript>
+    <p class="alert when-wasm-failed mb-6">
+        "The part that opens boxes didn't load. Check your connection and reload the page."
+    </p>
+})
+}
+
+#[component]
+async fn name_field(cx: &Cx, id: &str, #[default] value: &str) -> Result<impl View> {
+  Ok(view! {
+    <div class="flex flex-col gap-1.5">
+        label(attrs: attributes! { for=(id) }, "Name")
+        input(
+            attrs: attributes! {
+                id=(id)
+                name="name"
+                class="h-11"
+                required=""
+                maxlength=(BOX_NAME_MAX)
+                autocomplete="off"
+                value=(value)
+            }
+        )
+        <p class="text-sm text-muted-foreground">
+            "The name isn't encrypted. Only what's inside the box is."
+        </p>
+    </div>
+})
+}
+
+#[component]
+async fn new_box_dialog(cx: &Cx) -> Result<impl View> {
+  Ok(view! {
+    modal(
+        id: "new-box",
+        title: "New box",
+        <form
+            method="post"
+            action=(href!(boxes::create))
+            data-submit="in-place"
+            class="mt-5 flex flex-col gap-6"
+        >
+            name_field(id: "new-box-name")
+            <div class="flex justify-end gap-2">
+                modal_cancel(id: "new-box")
+                button(attrs: attributes! { type="submit" }, "Create box")
+            </div>
+        </form>
+    )
+})
+}
+
+/// `/vault`: all boxes.
+#[component]
+pub async fn wall_page(
+  cx: &Cx,
+  user: &User,
+  boxes: &[BoxSummary],
+  error: Option<&str>,
+) -> Result<impl View> {
+  Ok(view! {
+    site_header(user: Some(user))
+    <main id="main" class="mx-auto max-w-6xl px-4 pt-10 pb-24 sm:px-6">
+        alert(text: error)
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-4">
+            <h1 class="font-display text-3xl">"Your boxes"</h1>
+            <div class="flex flex-1 flex-wrap justify-end gap-3">
+                if boxes.len() > 6 {
+                    input(
+                        attrs: attributes! {
+                            type="search"
+                            class="h-10 w-full sm:w-56"
+                            placeholder="Find a box"
+                            aria-label="Find a box"
+                            autocomplete="off"
+                            data-filter="#wall > li"
+                        }
+                    )
+                }
+                if !boxes.is_empty() {
+                    button(
+                        size: ButtonSize::Lg,
+                        attrs: opens(cx, "new-box"),
+                        icon(
+                            data: iconify_icon!("lucide:plus"),
+                            attrs: attributes! { class="size-4" }
+                        )
+                        "New box"
+                    )
+                }
+            </div>
+        </div>
+        if boxes.is_empty() {
+            <div
+                class="mt-10 flex flex-col items-start gap-5 rounded-xl border border-dashed border-input px-6 py-12 sm:px-10"
+            >
+                <h2 class="font-display text-2xl">"Your vault is empty"</h2>
+                <p class="max-w-[52ch] text-muted-foreground">
+                    "Make a box for one kind of thing, such as bank details or server logins. You choose its passkey when you put the first item in."
+                </p>
+                button(
+                    size: ButtonSize::Lg,
+                    attrs: opens(cx, "new-box"),
+                    icon(
+                        data: iconify_icon!("lucide:plus"),
+                        attrs: attributes! { class="size-4" }
+                    )
+                    "Make your first box"
+                )
+            </div>
+        } else {
+            <ul id="wall" class="wall wall-large mt-8">
+                for b in boxes {
+                    <li data-search=(&b.name)>
+                        <a
+                            href=(format!("/vault/{}", b.id))
+                            class="door"
+                            data-nav=""
+                            title=(&b.name)
+                        >
+                            <span class="door-inside"></span>
+                            door_leaf(
+                                number: b.id,
+                                name: &b.name,
+                                <span class="door-count">(count_label(b.items))</span>
+                            )
+                        </a>
+                    </li>
+                }
+            </ul>
+            <p id="wall-empty" class="mt-8 text-muted-foreground" hidden="">
+                "No box has that in its name."
+            </p>
+        }
+        new_box_dialog()
+    </main>
+})
+}
+
+/// `/vault/{box_id}`: one box, with the others beside it.
+#[component]
+pub async fn box_page(
+  cx: &Cx,
+  user: &User,
+  boxes: &[BoxSummary],
+  id: i32,
+  items: &[Item],
+  error: Option<&str>,
+) -> Result<impl View> {
+  let name = boxes
+    .iter()
+    .find(|b| b.id == id)
+    .map_or("", |b| b.name.as_str());
+  let json = serde_json::to_string(items)?;
+  let state = if items.is_empty() { "new" } else { "locked" };
+  Ok(view! {
+    site_header(user: Some(user))
+    <main
+        id="main"
+        class="mx-auto grid max-w-6xl gap-10 px-4 pt-6 pb-24 sm:px-6 lg:grid-cols-[15rem_1fr] lg:pt-10"
+    >
+        <nav aria-label="Boxes" class="max-lg:contents">
+            <a href="/vault" data-nav="" class="back-link">
+                icon(
+                    data: iconify_icon!("lucide:arrow-left"),
+                    attrs: attributes! { class="size-4" }
+                )
+                "All boxes"
+            </a>
+            <ul
+                class="mt-4 hidden max-h-[70svh] flex-col gap-0.5 overflow-y-auto lg:flex"
+            >
+                for b in boxes {
+                    <li>
+                        <a
+                            href=(format!("/vault/{}", b.id))
+                            data-nav=""
+                            class="rail-link"
+                            if b.id == id {
+                                aria-current="page"
+                            }
+                        >
+                            <span class="rail-number">(b.id)</span>
+                            <span class="truncate">(&b.name)</span>
+                        </a>
+                    </li>
+                }
+            </ul>
+        </nav>
+        <section
+            id="box"
+            data-box-id=(id)
+            data-items=(json)
+            data-state=(state)
+            class="min-w-0 max-lg:-mt-6"
+        >
+            alert(text: error)
+            box_header(id: id, name: name)
+            needs_browser_code()
+            <div class="when-locked">locked_panel()</div>
+            <div class="when-new">new_panel()</div>
+            <div class="when-open">open_panel()</div>
+            box_dialogs(id: id, name: name, items: items.len())
+        </section>
+        templates()
+    </main>
+})
+}
+
+#[component]
+async fn box_header(cx: &Cx, id: i32, name: &str) -> Result<impl View> {
+  let menu = "box-menu";
+  let item = "menu-item";
+  Ok(view! {
+    <div class="mb-8 flex items-start gap-4">
+        <span class="door-plate mt-1.5 shrink-0">(id)</span>
+        <h1 class="min-w-0 flex-1 font-display text-3xl break-words">(name)</h1>
+        <div class="flex shrink-0 items-center gap-2">
+            <span class="when-open">
+                button(
+                    variant: ButtonVariant::Outline,
+                    attrs: attributes! { type="button" data-act="lock" },
+                    icon(
+                        data: iconify_icon!("lucide:lock"),
+                        attrs: attributes! { class="size-4" }
+                    )
+                    "Lock"
+                )
+            </span>
+            popover(
+                popover_trigger(
+                    target: menu,
+                    attrs: attributes! { aria-label="Box options" class="icon-button" },
+                    icon(
+                        data: iconify_icon!("lucide:ellipsis-vertical"),
+                        attrs: attributes! { class="size-4" }
+                    )
+                )
+                popover_content(
+                    id: menu,
+                    align: FloatingAlign::End,
+                    attrs: attributes! { class="w-56 p-1" },
+                    <button class=(item) (opens(cx, "rename-box"))>
+                        icon(data: iconify_icon!("lucide:pencil"))
+                        "Rename box"
+                    </button>
+                    <button class=(item) type="button" data-act="rekey-open">
+                        icon(data: iconify_icon!("lucide:key-round"))
+                        "Change passkey"
+                    </button>
+                    <button
+                        class="menu-item text-destructive"
+                        (opens(cx, "delete-box"))
+                    >
+                        icon(data: iconify_icon!("lucide:trash-2"))
+                        "Delete box"
+                    </button>
+                )
+            )
+        </div>
+    </div>
+})
+}
+
+/// A box with items in it, before its passkey is entered.
+#[component]
+async fn locked_panel(cx: &Cx) -> Result<impl View> {
+  Ok(view! {
+    <form data-submit="unlock" class="panel max-w-md">
+        passkey_field(id: "passkey", title: "Passkey")
+        <p data-error="" class="alert" role="alert" hidden=""></p>
+        button(
+            size: ButtonSize::Lg,
+            attrs: attributes! {
+                type="submit"
+                class="h-11 w-full"
+                disabled=""
+                data-wasm=""
+            },
+            icon(
+                data: iconify_icon!("lucide:lock-open"),
+                attrs: attributes! { class="size-4" }
+            )
+            "Open box"
+        )
+    </form>
+})
+}
+
+/// An empty box: choose the passkey for its first item.
+#[component]
+async fn new_panel(cx: &Cx) -> Result<impl View> {
+  Ok(view! {
+    <form data-submit="choose-passkey" class="panel max-w-md">
+        <div>
+            <h2 class="font-display text-xl">"Choose a passkey"</h2>
+            <p class="mt-1.5 text-sm text-muted-foreground">
+                "This box is empty. Whatever you put in it will only open with this passkey, and nobody can reset it for you."
+            </p>
+        </div>
+        passkey_field(id: "passkey-new", title: "Passkey", rated: true)
+        passkey_field(id: "passkey-repeat", title: "Same passkey again")
+        <p data-error="" class="alert" role="alert" hidden=""></p>
+        button(
+            size: ButtonSize::Lg,
+            attrs: attributes! {
+                type="submit"
+                class="h-11 w-full"
+                disabled=""
+                data-wasm=""
+            },
+            "Use this passkey"
+        )
+    </form>
+})
+}
+
+#[component]
+async fn open_panel(cx: &Cx) -> Result<impl View> {
+  Ok(view! {
+    <div class="flex flex-wrap items-center gap-3">
+        <div id="item-tools" class="flex flex-1 items-center gap-3">
+            input(
+                attrs: attributes! {
+                    type="search"
+                    class="h-10 max-w-64"
+                    placeholder="Find an item"
+                    aria-label="Find an item"
+                    autocomplete="off"
+                    data-filter="#items > li"
+                }
+            )
+            button(
+                variant: ButtonVariant::Ghost,
+                size: ButtonSize::Lg,
+                attrs: attributes! { type="button" data-act="show-all" aria-pressed="false" },
+                "Show all"
+            )
+        </div>
+        button(
+            size: ButtonSize::Lg,
+            attrs: attributes! { type="button" data-act="add-item" class="ml-auto" },
+            icon(
+                data: iconify_icon!("lucide:plus"),
+                attrs: attributes! { class="size-4" }
+            )
+            "Add item"
+        )
+    </div>
+    <div id="new-item"></div>
+    <ul id="items" class="mt-6 flex flex-col gap-3"></ul>
+    <p id="items-empty" class="mt-6 text-muted-foreground" hidden="">
+        "Nothing in here yet. The passkey takes effect when you save the first item."
+    </p>
+    <p id="items-none" class="mt-6 text-muted-foreground" hidden="">
+        "No item has that in its name."
+    </p>
+    <form
+        id="strays"
+        data-submit="unlock-strays"
+        class="panel mt-10 max-w-md"
+        hidden=""
+    >
+        <div>
+            <h2 class="font-display text-xl" data-title=""></h2>
+            <p class="mt-1.5 text-sm text-muted-foreground">
+                "Saved with a different passkey than the one you just used. They're safe: enter their passkey to open them too."
+            </p>
+        </div>
+        passkey_field(id: "passkey-strays", title: "Their passkey")
+        <p data-error="" class="alert" role="alert" hidden=""></p>
+        button(
+            variant: ButtonVariant::Outline,
+            attrs: attributes! { type="submit" class="h-11 w-full" },
+            "Open these items"
+        )
+    </form>
+})
+}
+
+#[component]
+async fn box_dialogs(cx: &Cx, id: i32, name: &str, items: usize) -> Result<impl View> {
+  Ok(view! {
+    modal(
+        id: "rename-box",
+        title: "Rename box",
+        <form
+            method="post"
+            action=(href!(boxes::rename, box_id: id))
+            data-submit="in-place"
+            class="mt-5 flex flex-col gap-6"
+        >
+            name_field(id: "rename-box-name", value: name)
+            <div class="flex justify-end gap-2">
+                modal_cancel(id: "rename-box")
+                button(attrs: attributes! { type="submit" }, "Rename")
+            </div>
+        </form>
+    )
+    modal(
+        id: "delete-box",
+        title: "Delete box",
+        <form
+            method="post"
+            action=(href!(boxes::delete, box_id: id))
+            data-submit="in-place"
+            class="mt-3 flex flex-col gap-6"
+        >
+            <p class="text-muted-foreground">
+                "This deletes “"
+                <span class="font-medium break-words text-foreground">(name)</span>
+                "” and everything in it. It can't be undone."
+            </p>
+            if items > 0 {
+                <div class="flex flex-col gap-1.5">
+                    label(
+                        attrs: attributes! { for="delete-box-confirm" },
+                        "Type the box's name to confirm"
+                    )
+                    input(
+                        attrs: attributes! {
+                            id="delete-box-confirm"
+                            name="confirm"
+                            class="h-11"
+                            required=""
+                            autocomplete="off"
+                        }
+                    )
+                </div>
+            }
+            <div class="flex justify-end gap-2">
+                modal_cancel(id: "delete-box")
+                button(
+                    variant: ButtonVariant::Destructive,
+                    attrs: attributes! { type="submit" },
+                    "Delete box"
+                )
+            </div>
+        </form>
+    )
+    modal(
+        id: "delete-item",
+        title: "Delete item",
+        <form data-submit="delete-item" class="mt-3 flex flex-col gap-6">
+            <p class="text-muted-foreground">
+                "This deletes “"
+                <span data-item-name="" class="font-medium break-words text-foreground"></span>
+                "”. It can't be undone."
+            </p>
+            <p data-error="" class="alert" role="alert" hidden=""></p>
+            <div class="flex justify-end gap-2">
+                modal_cancel(id: "delete-item")
+                button(
+                    variant: ButtonVariant::Destructive,
+                    attrs: attributes! { type="submit" },
+                    "Delete item"
+                )
+            </div>
+        </form>
+    )
+    modal(
+        id: "rekey-box",
+        title: "Change passkey",
+        <form data-submit="rekey" class="mt-3 flex flex-col gap-5">
+            <p class="text-muted-foreground">
+                "Every item in this box is encrypted again with the new passkey. Either all of them change or none do."
+            </p>
+            passkey_field(id: "rekey-new", title: "New passkey", rated: true)
+            passkey_field(id: "rekey-repeat", title: "Same passkey again")
+            <p data-error="" class="alert" role="alert" hidden=""></p>
+            <div class="flex justify-end gap-2">
+                modal_cancel(id: "rekey-box")
+                button(attrs: attributes! { type="submit" }, "Change passkey")
+            </div>
+        </form>
+    )
+})
+}
+
+/// Copied and filled by `crates/vault-web` (text only, never HTML).
+#[component]
+async fn templates(cx: &Cx) -> Result<impl View> {
+  Ok(view! {
+    <template id="tpl-item">
+        <li class="item">
+            <div class="flex items-center gap-1 pr-2">
+                <button
+                    type="button"
+                    data-act="toggle"
+                    aria-expanded="false"
+                    class="item-toggle"
+                >
+                    icon(
+                        data: iconify_icon!("lucide:chevron-right"),
+                        attrs: attributes! { class="item-chevron" }
+                    )
+                    <span data-name="" class="min-w-0 font-medium break-words"></span>
+                </button>
+                <button
+                    type="button"
+                    data-act="copy-item"
+                    class="icon-button"
+                    aria-label="Copy contents"
+                    title="Copy contents"
+                >
+                    icon(
+                        data: iconify_icon!("lucide:copy"),
+                        attrs: attributes! { class="size-4" }
+                    )
+                </button>
+                <button
+                    type="button"
+                    data-act="edit-item"
+                    class="icon-button"
+                    aria-label="Edit"
+                    title="Edit"
+                >
+                    icon(
+                        data: iconify_icon!("lucide:pencil"),
+                        attrs: attributes! { class="size-4" }
+                    )
+                </button>
+                <button
+                    type="button"
+                    data-act="delete-item-open"
+                    class="icon-button"
+                    aria-label="Delete"
+                    title="Delete"
+                >
+                    icon(
+                        data: iconify_icon!("lucide:trash-2"),
+                        attrs: attributes! { class="size-4" }
+                    )
+                </button>
+            </div>
+            <div data-body="" class="item-body" hidden=""></div>
+        </li>
+    </template>
+    <template id="tpl-line">
+        <div class="line">
+            <span class="min-w-0 flex-1 break-words whitespace-pre-wrap">
+                <span data-label="" class="text-muted-foreground"></span>
+                <span data-value=""></span>
+            </span>
+            <button
+                type="button"
+                data-act="copy-line"
+                class="icon-button size-7"
+                aria-label="Copy this line"
+                title="Copy"
+            >
+                icon(
+                    data: iconify_icon!("lucide:copy"),
+                    attrs: attributes! { class="size-3.5" }
+                )
+            </button>
+        </div>
+    </template>
+    <template id="tpl-editor">
+        <form data-submit="save-item" data-editor="" class="panel">
+            <label class="flex flex-col gap-1.5">
+                <span class="text-sm font-medium">"Name"</span>
+                input(
+                    attrs: attributes! {
+                        data-field="name"
+                        class="h-11"
+                        required=""
+                        autocomplete="off"
+                        spellcheck="false"
+                    }
+                )
+            </label>
+            <label class="flex flex-col gap-1.5">
+                <span class="text-sm font-medium">"Contents"</span>
+                <textarea
+                    data-field="text"
+                    rows="5"
+                    class="field font-mono"
+                    autocomplete="off"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    placeholder="user: \npassword: "
+                ></textarea>
+            </label>
+            <p data-error="" class="alert" role="alert" hidden=""></p>
+            <div class="flex flex-wrap items-center gap-2">
+                button(
+                    variant: ButtonVariant::Outline,
+                    attrs: attributes! {
+                        type="button"
+                        data-act="generate"
+                        title="Insert a random password where the cursor is"
+                    },
+                    icon(
+                        data: iconify_icon!("lucide:dices"),
+                        attrs: attributes! { class="size-4" }
+                    )
+                    "Generate password"
+                )
+                <span class="flex-1"></span>
+                button(
+                    variant: ButtonVariant::Ghost,
+                    attrs: attributes! { type="button" data-act="cancel-edit" },
+                    "Cancel"
+                )
+                button(attrs: attributes! { type="submit" }, "Save")
+            </div>
+        </form>
+    </template>
+})
+}

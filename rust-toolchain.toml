@@ -1,0 +1,7 @@
+# Topcoat 0.12 requires rustc >= 1.99 (Vercel's Rust builder honours this file).
+[toolchain]
+channel = "1.100"
+profile = "minimal"
+components = ["rustfmt"]
+# The browser side (`crates/vault-web`) is compiled to WebAssembly by `build.rs`.
+targets = ["wasm32-unknown-unknown"]

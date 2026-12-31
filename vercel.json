@@ -1,0 +1,40 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "echo 'no install step'",
+  "buildCommand": "echo 'static files come from public/'",
+  "outputDirectory": "public",
+  "regions": [
+    "sin1"
+  ],
+  "headers": [
+    {
+      "source": "/manifest.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    }
+  ],
+  "functions": {
+    "api/vercel.rs": {
+      "maxDuration": 30,
+      "regions": [
+        "sin1"
+      ],
+      "includeFiles": "dist/assets/**"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/",
+      "destination": "/api/vercel"
+    },
+    {
+      "source": "/:path*",
+      "destination": "/api/vercel"
+    }
+  ]
+}
