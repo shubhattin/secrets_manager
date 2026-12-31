@@ -6,7 +6,7 @@ use topcoat::{
 
 /// Classes for the input's dimensions, border, and interaction states.
 const INPUT: StaticClass = class!(
-  "h-9 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 shadow-xs dark:bg-input/30",
+  "h-9 w-full min-w-0 rounded-lg border border-border bg-input/60 px-3 shadow-xs dark:bg-input/30",
   "text-sm transition-[color,box-shadow,border-color] outline-none",
   "placeholder:text-muted-foreground",
   "file:mr-3 file:h-full file:border-0 file:bg-transparent file:text-sm file:font-medium",

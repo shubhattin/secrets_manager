@@ -63,6 +63,14 @@ projects `rent_record` and `links_tool` use the same stack and layout.
 - `migration/`, `tools/asset-bundle`: as in `rent_record`.
 - In the UI a `categories` row is a "box" and an `items` row an "item".
 
+## Styling
+
+- `styles.css` is the tweakcn **Tangerine** theme (shadcn tokens), one
+  `light-dark()` value per token, plus `--door*`, `--wall` and `--plate` for the
+  deposit boxes. Don't overwrite it with `topcoat ui init` / `update --theme`.
+- Inputs use a filled `bg-input` with `border-border`: the theme's light `--input`
+  is nearly white and vanishes as a border.
+
 ## Topcoat quirks
 
 - Version **0.12.1** (pinned): read docs and source at that tag or in

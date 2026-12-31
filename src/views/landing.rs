@@ -145,7 +145,7 @@ pub async fn landing(cx: &Cx) -> Result<impl View> {
                         <p
                             id="demo-result"
                             role="status"
-                            class="mt-4 flex min-h-11 items-center text-muted-foreground data-[result=open]:font-medium data-[result=open]:text-primary data-[result=shut]:text-destructive lg:mt-6.5"
+                            class="mt-4 flex min-h-11 items-center text-muted-foreground data-[result=open]:font-medium data-[result=open]:text-accent-foreground data-[result=shut]:text-destructive lg:mt-6.5"
                         >
                             "Enter the same passkey, or a wrong one."
                         </p>

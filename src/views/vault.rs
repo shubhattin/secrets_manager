@@ -272,7 +272,9 @@ async fn box_header(cx: &Cx, id: i32, name: &str) -> Result<impl View> {
   Ok(view! {
     <div class="mb-8 flex items-start gap-4">
         <span class="door-plate mt-1.5 shrink-0">(id)</span>
-        <h1 class="min-w-0 flex-1 font-display text-3xl break-words">(name)</h1>
+        <h1 class="min-w-0 flex-1 font-display text-2xl break-words sm:text-3xl">
+            (name)
+        </h1>
         <div class="flex shrink-0 items-center gap-2">
             <span class="when-open">
                 button(
@@ -377,11 +379,14 @@ async fn new_panel(cx: &Cx) -> Result<impl View> {
 async fn open_panel(cx: &Cx) -> Result<impl View> {
   Ok(view! {
     <div class="flex flex-wrap items-center gap-3">
-        <div id="item-tools" class="flex flex-1 items-center gap-3">
+        <div
+            id="item-tools"
+            class="flex flex-1 items-center gap-3 max-sm:order-last max-sm:basis-full"
+        >
             input(
                 attrs: attributes! {
                     type="search"
-                    class="h-10 max-w-64"
+                    class="h-10 sm:max-w-64"
                     placeholder="Find an item"
                     aria-label="Find an item"
                     autocomplete="off"

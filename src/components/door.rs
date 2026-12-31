@@ -23,7 +23,7 @@ pub async fn brand_mark(cx: &Cx, #[default("size-8")] size: &str) -> Result<impl
             stroke-width="3"
         ></rect>
         <path
-            class="fill-brass"
+            class="fill-plate"
             d="M32 19a8.5 8.5 0 0 0-4.6 15.6L25 45.5h14l-2.4-10.9A8.5 8.5 0 0 0 32 19z"
         ></path>
     </svg>

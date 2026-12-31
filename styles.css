@@ -1,5 +1,6 @@
-/* Theme: a bank's deposit vault. Bottle-green enamel doors, brass plates, pale
-   steel around them. Dark mode swaps the accent to the brass.
+/* Theme: tweakcn "Tangerine" (https://tweakcn.com/r/themes/tangerine.json), the
+   shadcn token set Topcoat UI components read, plus a few colors for the
+   deposit-box doors: the theme's navy with tangerine plates.
 
    Compiled by `build.rs` (Topcoat's Tailwind integration); Tailwind scans the
    Rust sources for class names. The page's CSP allows no inline styles, so
@@ -28,33 +29,42 @@
 /* One value per token and scheme: `light-dark()` follows `color-scheme`. */
 :root {
   color-scheme: light dark;
-  --radius: 0.5rem;
-  --background: light-dark(oklch(0.965 0.006 175), oklch(0.205 0.016 178));
-  --foreground: light-dark(oklch(0.255 0.022 178), oklch(0.93 0.008 170));
-  --card: light-dark(oklch(0.988 0.003 175), oklch(0.242 0.018 178));
-  --card-foreground: var(--foreground);
-  --popover: light-dark(oklch(0.995 0.002 175), oklch(0.27 0.019 178));
-  --popover-foreground: var(--foreground);
-  --primary: light-dark(oklch(0.415 0.072 172), oklch(0.8 0.108 86));
-  --primary-foreground: light-dark(oklch(0.985 0.008 170), oklch(0.23 0.03 90));
-  --muted: light-dark(oklch(0.925 0.01 175), oklch(0.305 0.02 178));
-  --muted-foreground: light-dark(oklch(0.475 0.022 178), oklch(0.72 0.016 172));
-  --destructive: light-dark(oklch(0.5 0.17 27), oklch(0.72 0.15 25));
-  --destructive-foreground: light-dark(oklch(0.99 0.005 27), oklch(0.2 0.04 25));
-  --border: light-dark(oklch(0.875 0.012 175), oklch(0.335 0.02 178));
-  --input: light-dark(oklch(0.78 0.018 175), oklch(0.42 0.022 178));
-  --ring: light-dark(oklch(0.55 0.08 172), oklch(0.74 0.1 86));
+  --radius: 0.75rem;
+  --background: light-dark(oklch(0.9383 0.0042 236.4993), oklch(0.2598 0.0306 262.6666));
+  --foreground: light-dark(oklch(0.3211 0 0), oklch(0.9219 0 0));
+  --card: light-dark(oklch(1 0 0), oklch(0.3106 0.0301 268.6365));
+  --card-foreground: light-dark(oklch(0.3211 0 0), oklch(0.9219 0 0));
+  --popover: light-dark(oklch(1 0 0), oklch(0.29 0.0249 268.3986));
+  --popover-foreground: light-dark(oklch(0.3211 0 0), oklch(0.9219 0 0));
+  --primary: oklch(0.6397 0.172 36.4421);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: light-dark(oklch(0.967 0.0029 264.5419), oklch(0.3095 0.0266 266.7132));
+  --secondary-foreground: light-dark(oklch(0.4461 0.0263 256.8018), oklch(0.9219 0 0));
+  --muted: light-dark(oklch(0.9846 0.0017 247.8389), oklch(0.3095 0.0266 266.7132));
+  --muted-foreground: light-dark(oklch(0.551 0.0234 264.3637), oklch(0.7155 0 0));
+  --accent: light-dark(oklch(0.9119 0.0222 243.8174), oklch(0.338 0.0589 267.5867));
+  --accent-foreground: light-dark(oklch(0.3791 0.1378 265.5222), oklch(0.8823 0.0571 254.1284));
+  --destructive: oklch(0.6368 0.2078 25.3313);
+  --destructive-foreground: oklch(1 0 0);
+  --border: light-dark(oklch(0.9022 0.0052 247.8822), oklch(0.3843 0.0301 269.7337));
+  --input: light-dark(oklch(0.97 0.0029 264.542), oklch(0.3843 0.0301 269.7337));
+  --ring: oklch(0.6397 0.172 36.4421);
+  --chart-1: oklch(0.7156 0.0605 248.6845);
+  --chart-2: light-dark(oklch(0.7875 0.0917 35.9616), oklch(0.7693 0.0876 34.1875));
+  --chart-3: oklch(0.5778 0.0759 254.1573);
+  --chart-4: oklch(0.5016 0.0849 259.4902);
+  --chart-5: oklch(0.4241 0.0952 264.0306);
   /* The doors. */
-  --door: light-dark(oklch(0.46 0.066 172), oklch(0.385 0.048 175));
-  --door-edge: light-dark(oklch(0.37 0.058 172), oklch(0.3 0.04 176));
-  --door-shine: light-dark(oklch(0.56 0.068 170), oklch(0.47 0.05 174));
-  --door-text: oklch(0.96 0.018 150);
-  --door-inside: light-dark(oklch(0.27 0.02 178), oklch(0.15 0.012 180));
-  --wall: light-dark(oklch(0.83 0.013 178), oklch(0.27 0.018 178));
-  --brass: oklch(0.79 0.108 86);
-  --brass-ink: oklch(0.29 0.045 80);
-  --paper: oklch(0.955 0.022 95);
-  --paper-ink: oklch(0.3 0.03 90);
+  --door: light-dark(oklch(0.4241 0.0952 264.0306), oklch(0.38 0.068 266));
+  --door-edge: light-dark(oklch(0.34 0.085 265), oklch(0.31 0.055 267));
+  --door-shine: light-dark(oklch(0.53 0.09 262), oklch(0.47 0.07 264));
+  --door-text: oklch(0.97 0.01 255);
+  --door-inside: oklch(0.2 0.028 264);
+  --wall: light-dark(oklch(0.86 0.014 250), oklch(0.3106 0.0301 268.6365));
+  --plate: var(--primary);
+  --plate-ink: var(--primary-foreground);
+  --paper: oklch(0.97 0.012 70);
+  --paper-ink: oklch(0.3 0.03 265);
 }
 .light {
   color-scheme: light;
@@ -72,6 +82,10 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-destructive: var(--destructive);
@@ -81,17 +95,21 @@
   --color-ring: var(--ring);
   --color-door: var(--door);
   --color-door-edge: var(--door-edge);
-  --color-brass: var(--brass);
+  --color-plate: var(--plate);
 
   /* Text the Latin web fonts don't cover falls through to the system's. */
-  --font-sans: 'Hanken Grotesk', system-ui, sans-serif;
-  --font-display: 'Zilla Slab', 'Hanken Grotesk', Georgia, serif;
+  --font-sans: 'Inter', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+
+  --shadow-xs: 0px 1px 3px 0px hsl(0 0% 0% / 0.05);
+  --shadow-sm: 0px 1px 3px 0px hsl(0 0% 0% / 0.1), 0px 1px 2px -1px hsl(0 0% 0% / 0.1);
+  --shadow-lg: 0px 1px 3px 0px hsl(0 0% 0% / 0.1), 0px 4px 6px -1px hsl(0 0% 0% / 0.1);
+  --shadow-xl: 0px 1px 3px 0px hsl(0 0% 0% / 0.1), 0px 8px 10px -1px hsl(0 0% 0% / 0.1);
 }
 
 @layer base {
@@ -107,11 +125,11 @@
   }
   .font-display {
     font-weight: 600;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.025em;
   }
   ::selection {
-    background: var(--brass);
-    color: var(--brass-ink);
+    background: var(--plate);
+    color: var(--plate-ink);
   }
   /* Class utilities below set `display`, which would otherwise win. */
   [hidden] {
@@ -226,9 +244,9 @@
     min-width: 2.25rem;
     padding: 0.05rem 0.4rem;
     border-radius: 3px;
-    background: var(--brass);
-    color: var(--brass-ink);
-    font-family: var(--font-display);
+    background: var(--plate);
+    color: var(--plate-ink);
+    font-family: var(--font-sans);
     font-weight: 600;
     font-size: 0.8125rem;
     line-height: 1.35;
@@ -268,7 +286,7 @@
     width: 1.125rem;
     height: 1.125rem;
     border-radius: 50%;
-    background: var(--brass);
+    background: var(--plate);
     transition: rotate 0.35s ease-out;
   }
   .door-lock::after {
@@ -276,7 +294,7 @@
     position: absolute;
     inset: 0.25rem 0.5rem;
     border-radius: 1px;
-    background: var(--brass-ink);
+    background: var(--plate-ink);
   }
 
   .door:hover .door-lock,
@@ -318,7 +336,7 @@
       outline-none hover:bg-foreground/5 focus-visible:bg-foreground/5 [&_svg]:size-4;
   }
   .field {
-    @apply w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm leading-relaxed
+    @apply w-full rounded-lg border border-border bg-input/60 px-3 py-2.5 dark:bg-input/30 text-sm leading-relaxed
       transition-[box-shadow,border-color] outline-none placeholder:text-muted-foreground
       focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50;
   }
@@ -327,12 +345,14 @@
   }
   .alert {
     @apply flex items-center gap-2 rounded-lg border border-destructive/35 bg-destructive/8 px-3
-      py-2.5 text-sm text-destructive;
+      py-2.5 text-sm;
+    /* The theme's red alone is too light for small text. */
+    color: color-mix(in oklch, var(--destructive) 70%, var(--foreground));
   }
   .cipher {
     @apply block min-h-32 rounded-lg p-4 font-mono text-sm leading-relaxed break-all;
     background: var(--door-inside);
-    color: var(--brass);
+    color: var(--chart-2);
   }
 
   .back-link {
@@ -343,10 +363,11 @@
   .rail-link {
     @apply flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm outline-none
       hover:bg-foreground/5 focus-visible:ring-[3px] focus-visible:ring-ring/50
-      focus-visible:ring-inset aria-[current=page]:bg-muted aria-[current=page]:font-medium;
+      focus-visible:ring-inset aria-[current=page]:bg-accent aria-[current=page]:font-medium
+      aria-[current=page]:text-accent-foreground;
   }
   .rail-number {
-    @apply min-w-7 shrink-0 text-right font-display text-muted-foreground tabular-nums;
+    @apply min-w-7 shrink-0 text-right font-medium text-muted-foreground tabular-nums;
   }
 
   .item {

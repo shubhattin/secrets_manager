@@ -37,11 +37,8 @@ use crate::state::AppState;
 use crate::utils::config::EnvConfig;
 use crate::views::landing::landing;
 
-/// Headings and number plates.
-const ZILLA_SLAB: Font =
-  fontsource_font!(ZILLA_SLAB, weight: 600, style: Normal, subset: Latin, host: Asset);
-const HANKEN_GROTESK: Font = fontsource_font!(
-    HANKEN_GROTESK,
+const INTER: Font = fontsource_font!(
+    INTER,
     weight: [400, 500, 600],
     style: Normal,
     subset: Latin,
@@ -140,8 +137,7 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
             <link rel="icon" href="/favicon.svg" type="image/svg+xml">
             <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
             <link rel="manifest" href="/manifest.json">
-            topcoat::font::link(font: ZILLA_SLAB)
-            topcoat::font::link(font: HANKEN_GROTESK)
+            topcoat::font::link(font: INTER)
             topcoat::font::link(font: JETBRAINS_MONO, preload: false)
             <link rel="stylesheet" href=(tailwind::stylesheet!())>
             <meta name="vault-wasm" content=(VAULT_WASM)>
