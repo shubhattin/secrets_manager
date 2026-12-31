@@ -31,8 +31,13 @@ pub fn init() {
   CURRENT.set(address());
 }
 
+/// Ask before unsaved edits are lost. Once agreed they no longer count as unsaved.
 fn may_leave() -> bool {
-  !vault::has_unsaved() || confirm(LEAVE)
+  let leave = !vault::has_unsaved() || confirm(LEAVE);
+  if leave {
+    vault::discard_edits();
+  }
+  leave
 }
 
 /// A click on an `a[data-nav]`.
@@ -96,9 +101,15 @@ fn visit(url: String, new_entry: bool, pause: i32) {
     if VISIT.get() != visit {
       return;
     }
+    if vault::has_unsaved() {
+      // Someone began typing while this was loading: stay with them.
+      if !new_entry {
+        push(&CURRENT.with_borrow(Clone::clone));
+      }
+      return;
+    }
     let shown = page.is_ok_and(|(response, html)| show(&response, &html, new_entry));
     if !shown {
-      vault::discard_edits();
       let _ = window().location().set_href(&url);
     }
   });
@@ -131,7 +142,6 @@ pub fn submit(form: HtmlFormElement) {
     match page {
       Ok((response, html)) if response.ok() => {
         if !show(&response, &html, true) {
-          vault::discard_edits();
           let _ = window().location().set_href(&response.url());
         }
       }

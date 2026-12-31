@@ -21,6 +21,9 @@ const IDLE_MS: f64 = 5.0 * 60.0 * 1000.0;
 
 const GENERATED_LEN: usize = 20;
 
+/// Shortest passkey that can be chosen, as in the old app. Opening takes any.
+const PASSKEY_MIN: usize = 3;
+
 #[derive(Default)]
 struct State {
   /// The box on the page; 0 on other pages.
@@ -170,31 +173,40 @@ fn refuse(form: &Element, field: &str, message: &str) {
 }
 
 pub fn unlock(form: &HtmlFormElement) {
-  open_from(form, "passkey", "That passkey doesn't open this box.");
+  if open_from(form, "passkey", "That passkey doesn't open this box.") {
+    render();
+  }
 }
 
 pub fn unlock_strays(form: &HtmlFormElement) {
-  open_from(form, "passkey-strays", "That passkey doesn't open them.");
+  if open_from(form, "passkey-strays", "That passkey doesn't open them.") {
+    // Not `render`: another item may be in the middle of being edited.
+    add_missing_rows();
+    render_counts();
+  }
 }
 
-fn open_from(form: &HtmlFormElement, field: &str, refusal: &str) {
+fn open_from(form: &HtmlFormElement, field: &str, refusal: &str) -> bool {
   let mut passkey = take_passkey(field);
   let key = BoxKey::derive(&passkey);
   passkey.zeroize();
   if with(|state| state.open_with(&key)) == 0 {
     refuse(form, field, refusal);
-    return;
+    return false;
   }
   dom::show_error(form, "");
-  render();
+  true
 }
 
 /// Read a passkey typed twice.
 fn take_new_passkey(form: &Element, first: &str, again: &str) -> Option<BoxKey> {
   let mut passkey = by_id(first).map(|f| dom::value(&f)).unwrap_or_default();
   let mut repeated = by_id(again).map(|f| dom::value(&f)).unwrap_or_default();
-  let problem = if passkey.is_empty() {
-    Some((first, "Type a passkey."))
+  let problem = if passkey.chars().count() < PASSKEY_MIN {
+    Some((
+      first,
+      "Use at least 3 characters, and preferably many more.",
+    ))
   } else if passkey != repeated {
     Some((again, "The two passkeys aren't the same."))
   } else {
@@ -329,11 +341,36 @@ fn render_counts() {
   dom::filter("#items > li", &query.unwrap_or_default());
 }
 
+/// Insert rows for open items that have none yet, in order, leaving the rest alone.
+fn add_missing_rows() {
+  let Some(list) = by_id("items") else { return };
+  let mut rows = find_all(&list, ":scope > li").into_iter().peekable();
+  with(|state| {
+    for entry in &state.open {
+      let id = entry.item.id.to_string();
+      if rows
+        .next_if(|row| row.get_attribute("data-id").as_deref() == Some(&id))
+        .is_some()
+      {
+        continue;
+      }
+      if let Some(row) = item_row(entry) {
+        let _ = list.insert_before(&row, rows.peek().map(AsRef::as_ref));
+      }
+    }
+  });
+}
+
 fn item_row(entry: &Entry) -> Option<HtmlElement> {
   let row = dom::from_template("tpl-item")?;
   let _ = row.set_attribute("data-id", &entry.item.id.to_string());
   let _ = row.set_attribute("data-search", &entry.name);
-  dom::set_text(&row, "[data-name]", &entry.name);
+  // The old app let names be blank.
+  let name = match entry.name.trim() {
+    "" => "(no name)",
+    name => name,
+  };
+  dom::set_text(&row, "[data-name]", name);
   Some(row)
 }
 
@@ -583,8 +620,8 @@ pub fn save_item(form: HtmlFormElement) {
   };
   dom::show_error(&form, "");
   dom::set_busy(&form, true);
-  // Typing on while the save is under way counts as unsaved again.
-  let _ = form.remove_attribute("data-dirty");
+  // Unsaved until the server says otherwise, so leaving now still asks first.
+  let _ = form.set_attribute("data-dirty", "");
   let _ = form.toggle_attribute_with_force("inert", true);
   spawn(async move {
     let saved = async {
@@ -618,18 +655,23 @@ pub fn save_item(form: HtmlFormElement) {
           },
         );
         match row {
+          // Locked, or on another box, since the save began.
+          _ if !form.is_connected() => {
+            if with(|state| state.box_id == box_id && state.key.is_none()) {
+              render();
+            }
+          }
           Some((row, _)) => redraw(&row, id),
           None => {
             form.remove();
-            append_row(id);
+            add_missing_rows();
+            render_counts();
           }
         }
         toast("Saved.");
       }
-      Err(message) => {
-        let _ = form.set_attribute("data-dirty", "");
-        dom::show_error(&form, &message);
-      }
+      Err(message) if form.is_connected() => dom::show_error(&form, &message),
+      Err(message) => toast(&message),
     }
   });
 }
@@ -652,14 +694,6 @@ fn store(box_id: i32, entry: Entry) {
       state.sealed.sort_by_key(|item| item.id);
     }
   });
-}
-
-fn append_row(id: i32) {
-  let row = with(|state| state.entry(id).and_then(item_row));
-  if let (Some(row), Some(list)) = (row, by_id("items")) {
-    let _ = list.append_child(&row);
-  }
-  render_counts();
 }
 
 // ---------------------------------------------------------------------------

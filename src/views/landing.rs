@@ -168,7 +168,7 @@ pub async fn landing(cx: &Cx) -> Result<impl View> {
                         <div class="py-4">
                             <dt class="font-medium">"It locks itself"</dt>
                             <dd class="mt-1 text-muted-foreground">
-                                "Leave it alone for five minutes, or close the tab, and every box is shut again."
+                                "Leave it alone for five minutes, or close the tab, and every box is shut again. Only an unsaved edit keeps it open."
                             </dd>
                         </div>
                         <div class="py-4">

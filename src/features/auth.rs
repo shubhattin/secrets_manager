@@ -139,6 +139,10 @@ pub fn error_message(code: &str) -> String {
   if code == "too_many_attempts" {
     return "too many attempts. Wait 10 seconds and try again.".to_owned();
   }
+  // Anyone can craft a link with an `error`; only show what looks like a code.
+  if code.len() > 60 || !code.bytes().all(|b| b.is_ascii_alphabetic() || b == b'_') {
+    return "that didn't work. Try again.".to_owned();
+  }
   code.replace('_', " ").to_lowercase()
 }
 
@@ -186,7 +190,7 @@ struct AuthError {
   code: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct SignInForm {
   /// Email address or username.
   email: String,
@@ -299,6 +303,7 @@ mod tests {
       "invalid username or password"
     );
     assert!(error_message("too_many_attempts").contains("Wait 10 seconds"));
+    assert!(!error_message("call 555-0100 to unlock").contains("555"));
   }
 
   #[test]
