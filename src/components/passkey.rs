@@ -57,7 +57,14 @@ pub async fn passkey_field(
             </button>
         </div>
         if rated {
-            <p id=(&meter) class="min-h-5 text-sm text-muted-foreground"></p>
+            <div id=(&meter) class="strength-wrap" data-strength="">
+                <div class="strength-bars" aria-hidden="true">
+                    <span class="strength-seg"></span>
+                    <span class="strength-seg"></span>
+                    <span class="strength-seg"></span>
+                </div>
+                <p data-meter-text="" class="min-h-5 text-xs text-muted-foreground"></p>
+            </div>
         }
     </div>
 })

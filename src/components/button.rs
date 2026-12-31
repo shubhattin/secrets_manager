@@ -31,23 +31,24 @@ impl ButtonVariant {
   fn classes(self) -> StaticClass {
     match self {
       Self::Primary => class!(
-        "border-transparent bg-primary text-primary-foreground shadow-xs",
-        "hover:bg-primary/90 active:bg-primary/80",
+        "border-primary/80 bg-primary text-primary-foreground",
+        "shadow-[inset_0_1px_0_rgb(255_255_255/0.24),0_2px_8px_-2px_rgb(0_0_0/0.32)]",
+        "hover:brightness-105 active:brightness-95",
       ),
       Self::Secondary => class!(
-        "border-transparent bg-foreground/5 text-foreground shadow-xs",
-        "hover:bg-foreground/10 active:bg-foreground/15",
+        "border-border/60 bg-foreground/6 text-foreground shadow-xs",
+        "hover:bg-foreground/10 active:bg-foreground/14",
       ),
       Self::Outline => class!(
-        "border-border text-foreground hover:bg-foreground/5",
-        "active:bg-foreground/10",
+        "border-border bg-card/55 text-foreground shadow-xs",
+        "hover:border-foreground/22 hover:bg-foreground/6 active:bg-foreground/10",
       ),
       Self::Ghost => {
-        class!("border-transparent text-foreground hover:bg-foreground/5 active:bg-foreground/10",)
+        class!("border-transparent text-foreground hover:bg-foreground/6 active:bg-foreground/10",)
       }
       Self::Destructive => class!(
-        "border-transparent bg-destructive text-destructive-foreground shadow-xs",
-        "hover:bg-destructive/90 active:bg-destructive/80",
+        "border-destructive/80 bg-destructive text-destructive-foreground shadow-xs",
+        "hover:brightness-105 active:brightness-95",
       ),
     }
   }
@@ -85,9 +86,10 @@ impl ButtonSize {
 /// Classes shared by button variants and sizes. A border reserves the same space in
 /// every variant.
 const BASE: StaticClass = class!(
-  "inline-flex shrink-0 items-center justify-center border",
-  "text-sm font-medium whitespace-nowrap transition-colors outline-none select-none",
-  "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+  "inline-flex shrink-0 cursor-pointer items-center justify-center border",
+  "text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform,filter] duration-150 outline-none select-none",
+  "active:scale-[0.985]",
+  "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/45",
   "disabled:pointer-events-none disabled:opacity-50",
 );
 

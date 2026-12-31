@@ -6,11 +6,11 @@ use topcoat::{
 
 /// Classes for the input's dimensions, border, and interaction states.
 const INPUT: StaticClass = class!(
-  "h-9 w-full min-w-0 rounded-lg border border-border bg-input/60 px-3 shadow-xs dark:bg-input/30",
-  "text-sm transition-[color,box-shadow,border-color] outline-none",
-  "placeholder:text-muted-foreground",
+  "h-9 w-full min-w-0 rounded-lg border border-border bg-input/70 px-3.5 shadow-xs dark:bg-input/45",
+  "text-sm transition-[color,box-shadow,border-color,background-color] outline-none",
+  "placeholder:text-muted-foreground hover:border-foreground/22",
   "file:mr-3 file:h-full file:border-0 file:bg-transparent file:text-sm file:font-medium",
-  "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+  "focus-visible:border-ring focus-visible:bg-input/95 focus-visible:ring-[3px] focus-visible:ring-ring/35 dark:focus-visible:bg-input/65",
   "aria-invalid:border-destructive aria-invalid:ring-[3px] aria-invalid:ring-destructive/20",
   "disabled:pointer-events-none disabled:opacity-50",
 );

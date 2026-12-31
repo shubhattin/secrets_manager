@@ -123,7 +123,12 @@ pub async fn wall_page(
     <main id="main" class="mx-auto max-w-6xl px-4 pt-10 pb-24 sm:px-6">
         alert(text: error)
         <div class="flex flex-wrap items-center gap-3">
-            <h1 class="flex-1 font-display text-3xl">"Your boxes"</h1>
+            <div class="flex flex-1 items-baseline gap-3">
+                <h1 class="font-display text-3xl font-semibold">"Your boxes"</h1>
+                if !boxes.is_empty() {
+                    <span class="chassis-pill">(format!("{}", boxes.len()))</span>
+                }
+            </div>
             if boxes.len() > 6 {
                 input(
                     attrs: attributes! {
@@ -150,12 +155,22 @@ pub async fn wall_page(
         </div>
         if boxes.is_empty() {
             <div
-                class="mt-10 flex flex-col items-start gap-5 rounded-xl border border-dashed border-input px-6 py-12 sm:px-10"
+                class="panel anim-up mt-10 items-start border-dashed px-6 py-12 sm:px-10"
             >
-                <h2 class="font-display text-2xl">"Your vault is empty"</h2>
-                <p class="max-w-[52ch] text-muted-foreground">
-                    "Make a box for one kind of thing, such as bank details or server logins. You choose its passkey when you put the first item in."
-                </p>
+                <div class="spec-icon">
+                    icon(
+                        data: iconify_icon!("lucide:lock"),
+                        attrs: attributes! { class="size-5" }
+                    )
+                </div>
+                <div>
+                    <h2 class="font-display text-2xl font-semibold">
+                        "Your vault is empty"
+                    </h2>
+                    <p class="mt-2 max-w-[52ch] text-muted-foreground">
+                        "Make a box for one kind of thing, such as bank details or server logins. You choose its passkey when you put the first item in."
+                    </p>
+                </div>
                 button(
                     size: ButtonSize::Lg,
                     attrs: opens(cx, "new-box"),
@@ -326,7 +341,21 @@ async fn box_header(cx: &Cx, id: i32, name: &str) -> Result<impl View> {
 #[component]
 async fn locked_panel(cx: &Cx) -> Result<impl View> {
   Ok(view! {
-    <form data-submit="unlock" class="panel max-w-md">
+    <form data-submit="unlock" class="panel anim-up max-w-md">
+        <div class="flex items-start gap-3.5">
+            <div class="spec-icon">
+                icon(
+                    data: iconify_icon!("lucide:lock"),
+                    attrs: attributes! { class="size-5" }
+                )
+            </div>
+            <div>
+                <h2 class="font-display text-lg font-semibold">"Box is locked"</h2>
+                <p class="mt-0.5 text-sm text-muted-foreground">
+                    "Enter this box's passkey to decrypt its items locally."
+                </p>
+            </div>
+        </div>
         passkey_field(id: "passkey", title: "Passkey")
         <p data-error="" class="alert" role="alert" hidden=""></p>
         button(
@@ -351,12 +380,20 @@ async fn locked_panel(cx: &Cx) -> Result<impl View> {
 #[component]
 async fn new_panel(cx: &Cx) -> Result<impl View> {
   Ok(view! {
-    <form data-submit="choose-passkey" class="panel max-w-md">
-        <div>
-            <h2 class="font-display text-xl">"Choose a passkey"</h2>
-            <p class="mt-1.5 text-sm text-muted-foreground">
-                "This box is empty. Whatever you put in it will only open with this passkey, and nobody can reset it for you."
-            </p>
+    <form data-submit="choose-passkey" class="panel anim-up max-w-md">
+        <div class="flex items-start gap-3.5">
+            <div class="spec-icon">
+                icon(
+                    data: iconify_icon!("lucide:key-round"),
+                    attrs: attributes! { class="size-5" }
+                )
+            </div>
+            <div>
+                <h2 class="font-display text-xl font-semibold">"Choose a passkey"</h2>
+                <p class="mt-1 text-sm text-muted-foreground">
+                    "This box is empty. Whatever you put in it will only open with this passkey, and nobody can reset it for you."
+                </p>
+            </div>
         </div>
         passkey_field(id: "passkey-new", title: "Passkey", rated: true)
         passkey_field(id: "passkey-repeat", title: "Same passkey again")
