@@ -117,7 +117,7 @@ pub async fn site_header(cx: &Cx, #[default] user: Option<&User>) -> Result<impl
                     popover_content(
                         id: &account,
                         align: FloatingAlign::End,
-                        attrs: attributes! { class="w-64" },
+                        attrs: attributes! { class="[&]:w-64" },
                         <div class="flex flex-col gap-4">
                             <div class="min-w-0">
                                 <p class="truncate font-medium">(&user.name)</p>

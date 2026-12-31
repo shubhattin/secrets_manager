@@ -297,7 +297,7 @@ async fn box_header(cx: &Cx, id: i32, name: &str) -> Result<impl View> {
                 popover_content(
                     id: menu,
                     align: FloatingAlign::End,
-                    attrs: attributes! { class="w-56 p-1" },
+                    attrs: attributes! { class="[&]:w-56 [&]:p-1" },
                     <button class=(item) (opens(cx, "rename-box"))>
                         icon(data: iconify_icon!("lucide:pencil"))
                         "Rename box"
