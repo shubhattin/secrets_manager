@@ -11,6 +11,7 @@ use topcoat::{
 };
 
 use crate::components::button::{ButtonSize, ButtonVariant, button, button_variants};
+use crate::components::door::brand_mark;
 use crate::components::header::site_header;
 use crate::components::icon::icon;
 use crate::components::input::input;
@@ -62,79 +63,92 @@ pub async fn sign_in(cx: &Cx, error: Option<&str>, email: &str) -> Result<impl V
   let social = || {
     topcoat::view::class!(
       button_variants(ButtonVariant::Outline, ButtonSize::Md),
-      "h-11 w-full bg-card",
+      "h-11 w-full bg-background/60",
     )
   };
   Ok(view! {
     site_header()
-    <main id="main" class="mx-auto w-full max-w-sm px-4 pt-14 pb-20 sm:pt-20">
-        <h1 class="font-display text-3xl">"Sign in"</h1>
-        <p class="mt-2 text-muted-foreground">
-            "This gets you to your boxes. Each box still needs its own passkey."
-        </p>
-        <div class="mt-8 grid grid-cols-2 gap-3">
-            <a href=(href!(crate::features::auth::google)) class=(social())>
-                google_icon()
-                "Google"
-            </a>
-            <a href=(href!(crate::features::auth::github)) class=(social())>
-                github_icon()
-                "GitHub"
-            </a>
-        </div>
-        <div class="my-7 flex items-center gap-3 text-sm text-muted-foreground">
-            <span class="h-px flex-1 bg-border"></span>
-            "or with a password"
-            <span class="h-px flex-1 bg-border"></span>
-        </div>
-        <form
-            method="post"
-            action=(href!(crate::features::auth::sign_in))
-            class="flex flex-col gap-4"
-        >
-            <div class="flex flex-col gap-1.5">
-                label(attrs: attributes! { for="email" }, "Email or username")
-                input(
-                    attrs: attributes! {
-                        id="email"
-                        name="email"
-                        type="text"
-                        class="h-11"
-                        autocomplete="username"
-                        autocapitalize="none"
-                        spellcheck="false"
-                        required=""
-                        value=(email)
+    <main id="main" class="vault-backdrop">
+        <div class="mx-auto w-full max-w-md px-4 pt-12 pb-20 sm:pt-20">
+            <div class="panel anim-up">
+                <div class="flex items-start gap-3.5">
+                    brand_mark(size: "size-10 shrink-0")
+                    <div>
+                        <h1 class="font-display text-2xl font-semibold sm:text-3xl">
+                            "Sign in"
+                        </h1>
+                        <p class="mt-1 text-sm text-muted-foreground">
+                            "This gets you to your boxes. Each box still needs its own passkey."
+                        </p>
+                    </div>
+                </div>
+                <div class="mt-2 grid grid-cols-2 gap-3">
+                    <a href=(href!(crate::features::auth::google)) class=(social())>
+                        google_icon()
+                        "Google"
+                    </a>
+                    <a href=(href!(crate::features::auth::github)) class=(social())>
+                        github_icon()
+                        "GitHub"
+                    </a>
+                </div>
+                <div
+                    class="flex items-center gap-3 text-xs font-mono tracking-wider text-muted-foreground uppercase"
+                >
+                    <span class="h-px flex-1 bg-border"></span>
+                    "or with a password"
+                    <span class="h-px flex-1 bg-border"></span>
+                </div>
+                <form
+                    method="post"
+                    action=(href!(crate::features::auth::sign_in))
+                    class="flex flex-col gap-4"
+                >
+                    <div class="flex flex-col gap-1.5">
+                        label(attrs: attributes! { for="email" }, "Email or username")
+                        input(
+                            attrs: attributes! {
+                                id="email"
+                                name="email"
+                                type="text"
+                                class="h-11"
+                                autocomplete="username"
+                                autocapitalize="none"
+                                spellcheck="false"
+                                required=""
+                                value=(email)
+                            }
+                        )
+                    </div>
+                    <div class="flex flex-col gap-1.5">
+                        label(attrs: attributes! { for="password" }, "Account password")
+                        input(
+                            attrs: attributes! {
+                                id="password"
+                                name="password"
+                                type="password"
+                                class="h-11"
+                                autocomplete="current-password"
+                                required=""
+                            }
+                        )
+                    </div>
+                    if let Some(error) = error {
+                        <p class="alert" role="alert">
+                            icon(
+                                data: iconify_icon!("lucide:circle-alert"),
+                                attrs: attributes! { class="size-4 shrink-0" }
+                            )
+                            <span class="first-letter:uppercase">(error)</span>
+                        </p>
                     }
-                )
-            </div>
-            <div class="flex flex-col gap-1.5">
-                label(attrs: attributes! { for="password" }, "Account password")
-                input(
-                    attrs: attributes! {
-                        id="password"
-                        name="password"
-                        type="password"
-                        class="h-11"
-                        autocomplete="current-password"
-                        required=""
-                    }
-                )
-            </div>
-            if let Some(error) = error {
-                <p class="alert" role="alert">
-                    icon(
-                        data: iconify_icon!("lucide:circle-alert"),
-                        attrs: attributes! { class="size-4 shrink-0" }
+                    button(
+                        attrs: attributes! { type="submit" class="mt-1 h-11 w-full" },
+                        "Sign in"
                     )
-                    <span class="first-letter:uppercase">(error)</span>
-                </p>
-            }
-            button(
-                attrs: attributes! { type="submit" class="mt-1 h-11 w-full" },
-                "Sign in"
-            )
-        </form>
+                </form>
+            </div>
+        </div>
     </main>
 })
 }

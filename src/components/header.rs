@@ -44,7 +44,7 @@ pub async fn theme_switch(cx: &Cx) -> Result<impl View> {
         method="post"
         action=(href!(crate::features::theme::set_theme))
         data-submit="theme"
-        class="flex items-center rounded-lg border border-border p-0.5"
+        class="flex items-center rounded-lg border border-border/90 bg-card/65 p-0.5 shadow-xs"
         role="group"
         aria-label="Theme"
     >
@@ -57,7 +57,7 @@ pub async fn theme_switch(cx: &Cx) -> Result<impl View> {
                 title=(option.label())
                 aria-label=(option.label())
                 aria-pressed=(if option == current { "true" } else { "false" })
-                class="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-muted aria-pressed:text-foreground"
+                class="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-foreground/10 aria-pressed:text-foreground aria-pressed:shadow-xs"
             >
                 match option {
                     Theme::System => {
@@ -90,17 +90,19 @@ pub async fn site_header(cx: &Cx, #[default] user: Option<&User>) -> Result<impl
   let account = element_id(cx);
   let home = if user.is_some() { "/vault" } else { "/" };
   Ok(view! {
-    <header class="border-b border-border bg-background">
+    <header class="site-header">
         <div class="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6">
             <a
                 href=(home)
                 if user.is_some() {
                     data-nav=""
                 }
-                class="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                class="brand-link"
             >
                 brand_mark()
-                <span class="font-display text-xl">"Secrets"</span>
+                <span class="font-display text-lg font-semibold tracking-tight">
+                    "Secrets"
+                </span>
             </a>
             <div class="flex-1"></div>
             theme_switch()
@@ -110,7 +112,7 @@ pub async fn site_header(cx: &Cx, #[default] user: Option<&User>) -> Result<impl
                         target: &account,
                         attrs: attributes! {
                             aria-label="Account"
-                            class="inline-flex size-9 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                            class="inline-flex size-9 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground shadow-xs transition-transform outline-none hover:scale-105 focus-visible:ring-[3px] focus-visible:ring-ring/50"
                         },
                         (initials(&user.name))
                     )

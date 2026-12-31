@@ -1,6 +1,6 @@
 /* Theme: tweakcn "Tangerine" (https://tweakcn.com/r/themes/tangerine.json), the
-   shadcn token set Topcoat UI components read, plus a few colors for the
-   deposit-box doors: the theme's navy with tangerine plates.
+   shadcn token set Topcoat UI components read, paired with machined safe-deposit
+   vault surfaces: deep slate-navy steel and anodized tangerine brass plates.
 
    Compiled by `build.rs` (Topcoat's Tailwind integration); Tailwind scans the
    Rust sources for class names. The page's CSP allows no inline styles, so
@@ -30,41 +30,52 @@
 :root {
   color-scheme: light dark;
   --radius: 0.75rem;
-  --background: light-dark(oklch(0.9383 0.0042 236.4993), oklch(0.2598 0.0306 262.6666));
-  --foreground: light-dark(oklch(0.3211 0 0), oklch(0.9219 0 0));
-  --card: light-dark(oklch(1 0 0), oklch(0.3106 0.0301 268.6365));
-  --card-foreground: light-dark(oklch(0.3211 0 0), oklch(0.9219 0 0));
-  --popover: light-dark(oklch(1 0 0), oklch(0.29 0.0249 268.3986));
-  --popover-foreground: light-dark(oklch(0.3211 0 0), oklch(0.9219 0 0));
+  --background: light-dark(oklch(0.955 0.005 245), oklch(0.215 0.026 263));
+  --foreground: light-dark(oklch(0.24 0.015 260), oklch(0.945 0.006 250));
+  --card: light-dark(oklch(0.995 0.002 245), oklch(0.255 0.028 265));
+  --card-foreground: light-dark(oklch(0.24 0.015 260), oklch(0.945 0.006 250));
+  --popover: light-dark(oklch(1 0 0), oklch(0.27 0.028 266));
+  --popover-foreground: light-dark(oklch(0.24 0.015 260), oklch(0.945 0.006 250));
   --primary: oklch(0.6397 0.172 36.4421);
   --primary-foreground: oklch(1 0 0);
-  --secondary: light-dark(oklch(0.967 0.0029 264.5419), oklch(0.3095 0.0266 266.7132));
-  --secondary-foreground: light-dark(oklch(0.4461 0.0263 256.8018), oklch(0.9219 0 0));
-  --muted: light-dark(oklch(0.9846 0.0017 247.8389), oklch(0.3095 0.0266 266.7132));
-  --muted-foreground: light-dark(oklch(0.551 0.0234 264.3637), oklch(0.7155 0 0));
-  --accent: light-dark(oklch(0.9119 0.0222 243.8174), oklch(0.338 0.0589 267.5867));
+  --secondary: light-dark(oklch(0.925 0.008 252), oklch(0.295 0.028 266));
+  --secondary-foreground: light-dark(oklch(0.36 0.025 258), oklch(0.92 0.008 250));
+  --muted: light-dark(oklch(0.92 0.008 250), oklch(0.285 0.026 266));
+  --muted-foreground: light-dark(oklch(0.49 0.022 260), oklch(0.70 0.014 256));
+  --accent: light-dark(oklch(0.9119 0.0222 243.8174), oklch(0.32 0.052 266));
   --accent-foreground: light-dark(oklch(0.3791 0.1378 265.5222), oklch(0.8823 0.0571 254.1284));
   --destructive: oklch(0.6368 0.2078 25.3313);
   --destructive-foreground: oklch(1 0 0);
-  --border: light-dark(oklch(0.9022 0.0052 247.8822), oklch(0.3843 0.0301 269.7337));
-  --input: light-dark(oklch(0.97 0.0029 264.542), oklch(0.3843 0.0301 269.7337));
+  --border: light-dark(oklch(0.875 0.01 250), oklch(0.335 0.028 267));
+  --input: light-dark(oklch(0.985 0.004 250), oklch(0.295 0.026 266));
   --ring: oklch(0.6397 0.172 36.4421);
   --chart-1: oklch(0.7156 0.0605 248.6845);
   --chart-2: light-dark(oklch(0.7875 0.0917 35.9616), oklch(0.7693 0.0876 34.1875));
   --chart-3: oklch(0.5778 0.0759 254.1573);
   --chart-4: oklch(0.5016 0.0849 259.4902);
   --chart-5: oklch(0.4241 0.0952 264.0306);
-  /* The doors. */
-  --door: light-dark(oklch(0.4241 0.0952 264.0306), oklch(0.38 0.068 266));
-  --door-edge: light-dark(oklch(0.34 0.085 265), oklch(0.31 0.055 267));
-  --door-shine: light-dark(oklch(0.53 0.09 262), oklch(0.47 0.07 264));
-  --door-text: oklch(0.97 0.01 255);
-  --door-inside: oklch(0.2 0.028 264);
-  --wall: light-dark(oklch(0.86 0.014 250), oklch(0.3106 0.0301 268.6365));
+
+  /* Status tones (semantic, restrained). */
+  --ok: light-dark(oklch(0.52 0.13 155), oklch(0.72 0.14 155));
+  --warn: light-dark(oklch(0.62 0.14 70), oklch(0.77 0.14 72));
+
+  /* The vault cabinet and doors: brushed steel & anodized tangerine brass. */
+  --door: light-dark(oklch(0.40 0.082 264), oklch(0.345 0.056 266));
+  --door-top: light-dark(oklch(0.46 0.086 263), oklch(0.40 0.062 265));
+  --door-bottom: light-dark(oklch(0.345 0.076 265), oklch(0.295 0.05 267));
+  --door-edge: light-dark(oklch(0.28 0.068 265), oklch(0.23 0.044 267));
+  --door-shine: light-dark(oklch(0.58 0.085 260), oklch(0.52 0.065 264));
+  --door-text: oklch(0.97 0.008 255);
+  --door-inside: oklch(0.145 0.022 264);
+  --wall: light-dark(oklch(0.84 0.018 254), oklch(0.165 0.024 266));
+  --wall-frame: light-dark(oklch(0.90 0.012 252), oklch(0.235 0.028 266));
+  --wall-rim: light-dark(oklch(0.97 0.006 250 / 0.8), oklch(0.45 0.036 266 / 0.45));
   --plate: var(--primary);
+  --plate-top: oklch(0.71 0.165 39);
   --plate-ink: var(--primary-foreground);
-  --paper: oklch(0.97 0.012 70);
-  --paper-ink: oklch(0.3 0.03 265);
+  --paper: oklch(0.968 0.014 78);
+  --paper-ink: oklch(0.26 0.03 265);
+  --grid-line: light-dark(oklch(0.25 0.03 265 / 0.055), oklch(0.92 0.02 255 / 0.05));
 }
 .light {
   color-scheme: light;
@@ -96,9 +107,12 @@
   --color-door: var(--door);
   --color-door-edge: var(--door-edge);
   --color-plate: var(--plate);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
 
   /* Text the Latin web fonts don't cover falls through to the system's. */
   --font-sans: 'Inter', system-ui, sans-serif;
+  --font-display: 'Space Grotesk', 'Inter', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
   --radius-sm: calc(var(--radius) - 4px);
@@ -106,10 +120,10 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
 
-  --shadow-xs: 0px 1px 3px 0px hsl(0 0% 0% / 0.05);
-  --shadow-sm: 0px 1px 3px 0px hsl(0 0% 0% / 0.1), 0px 1px 2px -1px hsl(0 0% 0% / 0.1);
-  --shadow-lg: 0px 1px 3px 0px hsl(0 0% 0% / 0.1), 0px 4px 6px -1px hsl(0 0% 0% / 0.1);
-  --shadow-xl: 0px 1px 3px 0px hsl(0 0% 0% / 0.1), 0px 8px 10px -1px hsl(0 0% 0% / 0.1);
+  --shadow-xs: 0px 1px 2px 0px hsl(0 0% 0% / 0.08);
+  --shadow-sm: 0px 2px 6px -1px hsl(0 0% 0% / 0.14), 0px 1px 2px -1px hsl(0 0% 0% / 0.1);
+  --shadow-lg: 0px 10px 24px -6px hsl(0 0% 0% / 0.24), 0px 4px 10px -4px hsl(0 0% 0% / 0.14);
+  --shadow-xl: 0px 22px 48px -12px hsl(0 0% 0% / 0.36), 0px 8px 18px -6px hsl(0 0% 0% / 0.2);
 }
 
 @layer base {
@@ -122,10 +136,23 @@
   }
   body {
     @apply bg-background text-foreground;
+    background-image:
+      radial-gradient(
+        ellipse 80% 50% at 50% -12%,
+        color-mix(in oklch, var(--door-top) 22%, transparent),
+        transparent 70%
+      ),
+      radial-gradient(
+        ellipse 45% 32% at 85% 6%,
+        color-mix(in oklch, var(--primary) 7%, transparent),
+        transparent 70%
+      );
+    background-attachment: fixed;
   }
   .font-display {
+    font-family: var(--font-display);
     font-weight: 600;
-    letter-spacing: -0.025em;
+    letter-spacing: -0.03em;
   }
   ::selection {
     background: var(--plate);
@@ -137,29 +164,133 @@
   }
 }
 
+/* ----------------------------------------------------------- architectural bg */
+
+@layer components {
+  /* Subtle precision drafting grid behind the hero, softly vignetted at edges. */
+  .vault-backdrop {
+    position: relative;
+    isolation: isolate;
+  }
+  .vault-backdrop::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image:
+      linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+    background-size: 48px 48px;
+    mask-image: radial-gradient(ellipse 78% 72% at 50% 38%, black 22%, transparent 82%);
+  }
+
+  /* Precision eyebrow pill with subtle live status beacon. */
+  .eyebrow-pill {
+    @apply inline-flex items-center gap-2 rounded-full border border-border/80 bg-card/75 px-3 py-1
+      font-mono text-[0.7rem] font-medium tracking-[0.08em] text-muted-foreground uppercase
+      backdrop-blur-sm;
+    box-shadow: inset 0 1px 0 color-mix(in oklch, var(--foreground) 6%, transparent);
+  }
+  .status-dot {
+    position: relative;
+    display: inline-block;
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 9999px;
+    background: var(--primary);
+  }
+  .status-dot::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    border-radius: 9999px;
+    border: 1px solid color-mix(in oklch, var(--primary) 55%, transparent);
+    animation: beacon 2.8s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+  }
+
+  /* Machined outer chassis around the landing showcase wall. */
+  .vault-chassis {
+    position: relative;
+    border-radius: calc(var(--radius-xl) + 4px);
+    background: linear-gradient(
+      165deg,
+      var(--wall-frame),
+      color-mix(in oklch, var(--wall-frame) 82%, var(--wall))
+    );
+    border: 1px solid color-mix(in oklch, var(--border) 85%, var(--door-shine) 15%);
+    box-shadow:
+      0 26px 56px -18px rgb(0 0 0 / 0.45),
+      0 6px 16px -6px rgb(0 0 0 / 0.24),
+      inset 0 1px 0 var(--wall-rim);
+    padding: 0.625rem;
+    /* Set by vault-web from the pointer position. */
+    transform: perspective(1200px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .vault-chassis::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: var(--sheen-on, 0);
+    background: radial-gradient(
+      360px circle at var(--mx, 50%) var(--my, 50%),
+      color-mix(in oklch, var(--foreground) 9%, transparent),
+      transparent 65%
+    );
+    transition: opacity 0.35s ease;
+  }
+
+  .chassis-bar {
+    @apply flex items-center justify-between gap-3 px-2 pt-0.5 pb-2.5 font-mono text-[0.6875rem]
+      tracking-[0.06em] text-muted-foreground uppercase;
+  }
+
+  .chassis-pill {
+    @apply inline-flex items-center gap-1.5 rounded-md border border-border/80 bg-background/60 px-2
+      py-0.5 text-[0.6875rem] font-medium text-foreground/85 tabular-nums;
+  }
+
+  .chassis-reset {
+    @apply inline-flex cursor-pointer items-center gap-1 rounded-md border border-border/80
+      bg-background/60 px-2 py-0.5 text-[0.6875rem] font-medium text-muted-foreground
+      transition-colors outline-none hover:border-primary/50 hover:text-foreground
+      focus-visible:ring-2 focus-visible:ring-ring/50;
+  }
+}
+
 /* ------------------------------------------------------------------ doors */
 
 @layer components {
   .wall {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.375rem;
-    padding: 0.625rem;
-    border-radius: var(--radius-xl);
+    gap: 0.45rem;
+    padding: 0.5rem;
+    border-radius: var(--radius-lg);
     background: var(--wall);
-    /* Set by vault-web from the pointer position. */
-    transform: perspective(1100px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
-    transition: transform 0.4s ease-out;
+    box-shadow:
+      inset 0 2px 8px rgb(0 0 0 / 0.35),
+      inset 0 0 0 1px rgb(0 0 0 / 0.22);
   }
   @media (min-width: 640px) {
     .wall {
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 0.5rem;
-      padding: 0.75rem;
+      gap: 0.55rem;
+      padding: 0.625rem;
     }
   }
   .wall-large {
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr));
+    gap: 0.75rem;
+    padding: 0.875rem;
+    border-radius: var(--radius-xl);
+    border: 1px solid color-mix(in oklch, var(--border) 80%, transparent);
+    box-shadow:
+      0 18px 40px -18px rgb(0 0 0 / 0.3),
+      inset 0 2px 10px rgb(0 0 0 / 0.3);
   }
 
   .door {
@@ -167,9 +298,10 @@
     display: block;
     aspect-ratio: 1;
     cursor: pointer;
-    perspective: 700px;
-    border-radius: 0.375rem;
+    perspective: 760px;
+    border-radius: 0.425rem;
     outline: none;
+    transform-style: preserve-3d;
   }
   @media (min-width: 640px) {
     .door {
@@ -183,28 +315,46 @@
   .door:has(:focus-visible) {
     box-shadow: 0 0 0 3px var(--ring);
   }
+
+  /* Recessed steel cubby behind the door. */
   .door-inside {
     position: absolute;
     inset: 0;
     display: grid;
     place-items: center;
     padding: 0.5rem;
-    border-radius: 0.375rem;
-    background: var(--door-inside);
-    box-shadow: inset 0 6px 14px rgb(0 0 0 / 0.45);
+    border-radius: 0.425rem;
+    background:
+      radial-gradient(circle at 55% 45%, oklch(0.22 0.03 264), var(--door-inside) 78%);
+    box-shadow:
+      inset 0 8px 18px rgb(0 0 0 / 0.68),
+      inset 0 0 0 1px rgb(255 255 255 / 0.04);
+    overflow: hidden;
   }
   .door-slip {
     max-width: 100%;
     padding: 0.35rem 0.5rem;
     border-radius: 2px;
-    background: var(--paper);
+    background: linear-gradient(180deg, var(--paper), oklch(0.935 0.018 76));
     color: var(--paper-ink);
     font-family: var(--font-mono);
     font-size: 0.6875rem;
+    font-weight: 500;
     line-height: 1.35;
     text-align: center;
     overflow-wrap: anywhere;
-    rotate: -1.5deg;
+    box-shadow:
+      0 4px 10px rgb(0 0 0 / 0.45),
+      inset 0 1px 0 rgb(255 255 255 / 0.7);
+    transform: rotate(-1.5deg) scale(0.92);
+    opacity: 0.8;
+    transition:
+      transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.35s ease;
+  }
+  .door:has(:checked) .door-slip {
+    transform: rotate(-1deg) scale(1);
+    opacity: 1;
   }
 
   .door-leaf {
@@ -212,58 +362,129 @@
     inset: 0;
     transform-origin: left center;
     transform-style: preserve-3d;
-    transition: transform 0.65s cubic-bezier(0.3, 0.9, 0.35, 1);
+    transition:
+      transform 0.62s cubic-bezier(0.22, 1, 0.36, 1),
+      filter 0.35s ease;
+    will-change: transform;
   }
   .door-front,
   .door-back {
     position: absolute;
     inset: 0;
-    border-radius: 0.375rem;
-    background: var(--door);
-    box-shadow:
-      inset 0 0 0 1px var(--door-edge),
-      inset 0 1px 0 1px var(--door-shine);
+    border-radius: 0.425rem;
     backface-visibility: hidden;
   }
   .door-front {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    padding: 0.5rem;
+    padding: 0.55rem 0.55rem 0.55rem 0.7rem;
     color: var(--door-text);
+    /* Brushed directional steel gradient + machined bevel highlights. */
+    background:
+      linear-gradient(
+        155deg,
+        var(--door-top) 0%,
+        var(--door) 52%,
+        var(--door-bottom) 100%
+      );
+    box-shadow:
+      inset 0 0 0 1px var(--door-edge),
+      inset 0 1px 0 0 color-mix(in oklch, var(--door-shine) 85%, white 15%),
+      inset -1px -1px 0 0 rgb(0 0 0 / 0.25),
+      0 2px 4px rgb(0 0 0 / 0.28);
+    overflow: hidden;
   }
+  /* Machined left hinge knuckle bar on every door. */
+  .door-front::before {
+    content: '';
+    position: absolute;
+    top: 14%;
+    bottom: 14%;
+    left: 0.16rem;
+    width: 3px;
+    border-radius: 999px;
+    background: linear-gradient(
+      180deg,
+      var(--door-shine),
+      var(--door-edge) 50%,
+      var(--door-shine)
+    );
+    opacity: 0.65;
+  }
+  /* Subtle diagonal specular glint that sweeps across on hover. */
+  .door-front::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      125deg,
+      transparent 28%,
+      rgb(255 255 255 / 0.11) 48%,
+      transparent 68%
+    );
+    transform: translateX(-110%);
+    transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .door:hover .door-front::after {
+    transform: translateX(110%);
+  }
+
   .door-back {
     transform: rotateY(180deg);
-    background: var(--door-edge);
+    background: linear-gradient(155deg, var(--door-bottom), var(--door-edge));
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.06),
+      inset 0 0 14px rgb(0 0 0 / 0.38);
   }
+  /* Inner latch bolt plate visible on the back of an open door. */
+  .door-back::after {
+    content: '';
+    position: absolute;
+    left: 0.55rem;
+    bottom: 0.6rem;
+    width: 0.9rem;
+    height: 0.45rem;
+    border-radius: 2px;
+    background: color-mix(in oklch, var(--plate) 70%, var(--door-edge));
+    opacity: 0.7;
+  }
+
   .wall-large .door-front {
-    padding: 0.75rem;
+    padding: 0.8rem 0.8rem 0.75rem 0.95rem;
   }
 
   .door-plate {
-    min-width: 2.25rem;
-    padding: 0.05rem 0.4rem;
-    border-radius: 3px;
-    background: var(--plate);
+    min-width: 2.35rem;
+    padding: 0.08rem 0.42rem;
+    border-radius: 4px;
+    background: linear-gradient(180deg, var(--plate-top), var(--plate));
     color: var(--plate-ink);
-    font-family: var(--font-sans);
-    font-weight: 600;
-    font-size: 0.8125rem;
+    font-family: var(--font-mono);
+    font-weight: 500;
+    font-size: 0.75rem;
     line-height: 1.35;
+    letter-spacing: 0.02em;
     text-align: center;
     font-variant-numeric: lining-nums tabular-nums;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.28),
+      0 1px 2px rgb(0 0 0 / 0.32);
   }
   .door-name {
     display: -webkit-box;
     max-width: 100%;
-    margin-top: 0.4rem;
+    margin-top: 0.45rem;
     overflow: hidden;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     font-size: 0.8125rem;
     font-weight: 500;
     line-height: 1.25;
+    letter-spacing: -0.01em;
     overflow-wrap: anywhere;
+    text-shadow: 0 1px 1px rgb(0 0 0 / 0.25);
   }
   .wall-large .door-name {
     font-size: 0.9375rem;
@@ -277,24 +498,35 @@
   }
   .door-count {
     flex: 1;
-    font-size: 0.8125rem;
-    opacity: 0.85;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    opacity: 0.78;
+    letter-spacing: 0.01em;
   }
-  /* A keyhole escutcheon that turns as the door is touched. */
+
+  /* Precision rotary keyhole cylinder that clicks 90° as the door opens. */
   .door-lock {
     position: relative;
-    width: 1.125rem;
-    height: 1.125rem;
+    width: 1.25rem;
+    height: 1.25rem;
     border-radius: 50%;
-    background: var(--plate);
-    transition: rotate 0.35s ease-out;
+    background: radial-gradient(circle at 32% 30%, var(--plate-top), var(--plate) 72%);
+    box-shadow:
+      0 0 0 2px color-mix(in oklch, var(--door-edge) 80%, black 20%),
+      0 0 0 3px color-mix(in oklch, var(--door-shine) 40%, transparent),
+      inset 0 1px 1px rgb(255 255 255 / 0.35),
+      0 2px 4px rgb(0 0 0 / 0.35);
+    transition:
+      rotate 0.42s cubic-bezier(0.34, 1.56, 0.64, 1),
+      box-shadow 0.25s ease;
   }
   .door-lock::after {
     content: '';
     position: absolute;
-    inset: 0.25rem 0.5rem;
+    inset: 0.27rem 0.54rem;
     border-radius: 1px;
-    background: var(--plate-ink);
+    background: oklch(0.2 0.03 35);
+    box-shadow: inset 0 0 1px rgb(0 0 0 / 0.6);
   }
 
   .door:hover .door-lock,
@@ -304,50 +536,238 @@
   }
   @media (hover: hover) {
     .door:hover .door-leaf {
-      transform: rotateY(-13deg);
+      transform: rotateY(-16deg);
+    }
+    .door:hover .door-front {
+      box-shadow:
+        inset 0 0 0 1px color-mix(in oklch, var(--door-shine) 55%, var(--door-edge)),
+        inset 0 1px 0 0 color-mix(in oklch, var(--door-shine) 95%, white 20%),
+        4px 6px 14px rgb(0 0 0 / 0.34);
     }
   }
   .door.ajar .door-leaf {
-    transform: rotateY(-20deg);
+    transform: rotateY(-24deg);
+  }
+  .door.ajar .door-lock {
+    rotate: 45deg;
   }
   .door:has(:checked),
   .door.opening {
-    z-index: 1;
+    z-index: 2;
   }
   .door:has(:checked) .door-leaf,
   .door.opening .door-leaf {
-    transform: rotateY(-108deg);
+    transform: rotateY(-112deg);
+    filter: drop-shadow(8px 10px 14px rgb(0 0 0 / 0.42));
   }
   .door:active .door-leaf {
-    transition-duration: 0.3s;
+    transition-duration: 0.28s;
+  }
+
+  /* Staggered door entrance on landing showcase. */
+  #showcase .door {
+    animation: door-in 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  #showcase .door:nth-child(1) { animation-delay: 0.04s; }
+  #showcase .door:nth-child(2) { animation-delay: 0.08s; }
+  #showcase .door:nth-child(3) { animation-delay: 0.12s; }
+  #showcase .door:nth-child(4) { animation-delay: 0.16s; }
+  #showcase .door:nth-child(5) { animation-delay: 0.20s; }
+  #showcase .door:nth-child(6) { animation-delay: 0.24s; }
+  #showcase .door:nth-child(7) { animation-delay: 0.28s; }
+  #showcase .door:nth-child(8) { animation-delay: 0.32s; }
+  #showcase .door:nth-child(9) { animation-delay: 0.36s; }
+  #showcase .door:nth-child(10) { animation-delay: 0.40s; }
+  #showcase .door:nth-child(11) { animation-delay: 0.44s; }
+  #showcase .door:nth-child(12) { animation-delay: 0.48s; }
+}
+
+/* ----------------------------------------------------------- landing pieces */
+
+@layer components {
+  /* Hero entrance choreography. */
+  .anim-up {
+    animation: arrive-up 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .anim-d1 { animation-delay: 0.06s; }
+  .anim-d2 { animation-delay: 0.13s; }
+  .anim-d3 { animation-delay: 0.20s; }
+  .anim-d4 { animation-delay: 0.28s; }
+
+  /* Scroll-triggered reveals: progressive enhancement (only hidden once WASM arms it). */
+  :root[data-reveal='ready'] .reveal-section:not(.is-visible) {
+    opacity: 0;
+    translate: 0 1.25rem;
+  }
+  .reveal-section {
+    transition:
+      opacity 0.65s cubic-bezier(0.16, 1, 0.3, 1),
+      translate 0.65s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .reveal-section.is-visible {
+    opacity: 1;
+    translate: 0 0;
+  }
+
+  /* Interactive encryption workbench shell. */
+  .workbench {
+    @apply overflow-hidden rounded-2xl border border-border bg-card;
+    box-shadow:
+      0 22px 50px -24px rgb(0 0 0 / 0.38),
+      inset 0 1px 0 color-mix(in oklch, var(--foreground) 7%, transparent);
+  }
+  .workbench-head {
+    @apply flex flex-wrap items-center justify-between gap-3 border-b border-border/80
+      bg-background/45 px-5 py-3.5 sm:px-6;
+  }
+  .workbench-badge {
+    @apply inline-flex items-center gap-1.5 rounded-md border border-border bg-background/70 px-2.5
+      py-1 font-mono text-[0.7rem] font-medium tracking-[0.04em] text-muted-foreground uppercase
+      transition-colors;
+  }
+  .workbench-badge[data-sealed='true'] {
+    border-color: color-mix(in oklch, var(--primary) 50%, var(--border));
+    background: color-mix(in oklch, var(--primary) 12%, var(--background));
+    color: var(--primary);
+  }
+
+  .step-tag {
+    @apply inline-flex items-center gap-2 font-mono text-[0.7rem] font-medium tracking-[0.08em]
+      text-muted-foreground uppercase;
+  }
+  .step-num {
+    @apply inline-flex size-5 items-center justify-center rounded bg-primary/14 font-mono
+      text-[0.6875rem] font-semibold text-primary;
+  }
+
+  /* Ciphertext chamber inside the workbench. */
+  .cipher-chamber {
+    @apply flex flex-1 flex-col overflow-hidden rounded-xl border border-border/90;
+    background: var(--door-inside);
+    box-shadow: inset 0 4px 16px rgb(0 0 0 / 0.5);
+  }
+  .cipher-bar {
+    @apply flex flex-wrap items-center justify-between gap-2 border-b border-white/8 px-3.5 py-2
+      font-mono text-[0.6875rem] text-white/55;
+  }
+  .cipher-body {
+    @apply block min-h-36 flex-1 p-4 font-mono text-sm leading-relaxed break-all;
+    color: var(--chart-2);
+  }
+  .cipher-chamber[data-sealed='false'] .cipher-body {
+    color: oklch(0.68 0.015 256);
+  }
+
+  /* Unlock verifier readout box in stage 03. */
+  .verify-readout {
+    @apply flex min-h-11 items-center gap-3 rounded-lg border border-border bg-background/55 px-3.5
+      py-2.5 text-sm text-muted-foreground transition-all duration-200;
+  }
+  .verify-readout[data-result='open'] {
+    border-color: color-mix(in oklch, var(--ok) 50%, var(--border));
+    background: color-mix(in oklch, var(--ok) 11%, var(--background));
+    color: var(--foreground);
+  }
+  .verify-readout[data-result='shut'] {
+    border-color: color-mix(in oklch, var(--destructive) 55%, var(--border));
+    background: color-mix(in oklch, var(--destructive) 10%, var(--background));
+    color: color-mix(in oklch, var(--destructive) 75%, var(--foreground));
+    animation: refuse 0.35s ease-in-out;
+  }
+
+  /* Architectural feature & trade-off cards. */
+  .spec-card {
+    @apply relative flex gap-4 rounded-xl border border-border/90 bg-card/80 p-5 transition-all
+      duration-200;
+    box-shadow: inset 0 1px 0 color-mix(in oklch, var(--foreground) 5%, transparent);
+  }
+  .spec-card:hover {
+    border-color: color-mix(in oklch, var(--primary) 42%, var(--border));
+    transform: translateY(-2px);
+    box-shadow:
+      0 12px 26px -14px rgb(0 0 0 / 0.32),
+      inset 0 1px 0 color-mix(in oklch, var(--foreground) 8%, transparent);
+  }
+  .spec-card-warn:hover {
+    border-color: color-mix(in oklch, var(--warn) 48%, var(--border));
+  }
+  .spec-icon {
+    @apply flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/90
+      bg-background/80 text-primary transition-colors;
+  }
+  .spec-card:hover .spec-icon {
+    border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
+    background: color-mix(in oklch, var(--primary) 12%, var(--background));
+  }
+  .spec-card-warn .spec-icon {
+    color: var(--warn);
+  }
+  .spec-card-warn:hover .spec-icon {
+    border-color: color-mix(in oklch, var(--warn) 48%, var(--border));
+    background: color-mix(in oklch, var(--warn) 12%, var(--background));
+  }
+
+  /* Closing callout card above footer. */
+  .vault-cta {
+    @apply relative overflow-hidden rounded-2xl border border-border bg-card px-6 py-10 sm:px-10
+      sm:py-12;
+    background-image: radial-gradient(
+      ellipse 70% 120% at 100% 0%,
+      color-mix(in oklch, var(--primary) 11%, transparent),
+      transparent 65%
+    );
+    box-shadow:
+      0 20px 44px -22px rgb(0 0 0 / 0.35),
+      inset 0 1px 0 color-mix(in oklch, var(--foreground) 7%, transparent);
   }
 }
 
 /* ------------------------------------------------------------- app pieces */
 
 @layer components {
+  .site-header {
+    @apply sticky top-0 z-40 border-b border-border/80 bg-background/80 backdrop-blur-md;
+  }
+  .brand-link {
+    @apply inline-flex items-center gap-2.5 rounded-lg py-1 pr-2 outline-none transition-colors
+      focus-visible:ring-[3px] focus-visible:ring-ring/50;
+  }
+  .brand-link svg {
+    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .brand-link:hover svg {
+    transform: rotate(-6deg) scale(1.05);
+  }
+
   .icon-button {
     @apply inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg
-      text-muted-foreground transition-colors outline-none hover:bg-foreground/5
-      hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50;
+      text-muted-foreground transition-colors outline-none hover:bg-foreground/7
+      hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50
+      aria-pressed:bg-primary/14 aria-pressed:text-primary;
   }
   .menu-item {
     @apply flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm
-      outline-none hover:bg-foreground/5 focus-visible:bg-foreground/5 [&_svg]:size-4;
+      transition-colors outline-none hover:bg-foreground/6 focus-visible:bg-foreground/6
+      [&_svg]:size-4;
   }
   .field {
-    @apply w-full rounded-lg border border-border bg-input/60 px-3 py-2.5 dark:bg-input/30 text-sm leading-relaxed
-      transition-[box-shadow,border-color] outline-none placeholder:text-muted-foreground
-      focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50;
+    @apply w-full rounded-lg border border-border bg-input/70 px-3.5 py-2.5 text-sm leading-relaxed
+      transition-[box-shadow,border-color,background-color] outline-none
+      placeholder:text-muted-foreground hover:border-foreground/22 focus-visible:border-ring
+      focus-visible:bg-input/95 focus-visible:ring-[3px] focus-visible:ring-ring/35
+      dark:bg-input/45 dark:focus-visible:bg-input/65;
   }
   .panel {
-    @apply flex flex-col gap-5 rounded-xl border border-border bg-card p-5 sm:p-6;
+    @apply flex flex-col gap-5 rounded-2xl border border-border/90 bg-card/95 p-5 sm:p-6;
+    box-shadow:
+      0 14px 32px -18px rgb(0 0 0 / 0.28),
+      inset 0 1px 0 color-mix(in oklch, var(--foreground) 6%, transparent);
   }
   .alert {
-    @apply flex items-center gap-2 rounded-lg border border-destructive/35 bg-destructive/8 px-3
+    @apply flex items-center gap-2.5 rounded-lg border border-destructive/35 bg-destructive/10 px-3.5
       py-2.5 text-sm;
     /* The theme's red alone is too light for small text. */
-    color: color-mix(in oklch, var(--destructive) 70%, var(--foreground));
+    color: color-mix(in oklch, var(--destructive) 74%, var(--foreground));
   }
   .cipher {
     @apply block min-h-32 rounded-lg p-4 font-mono text-sm leading-relaxed break-all;
@@ -355,23 +775,47 @@
     color: var(--chart-2);
   }
 
+  /* 3-segment visual passkey strength meter. */
+  .strength-wrap {
+    @apply mt-1 flex flex-col gap-1.5;
+  }
+  .strength-bars {
+    @apply grid grid-cols-3 gap-1.5;
+  }
+  .strength-seg {
+    @apply h-1 rounded-full bg-border/80 transition-all duration-300;
+  }
+  .strength-wrap[data-strength='weak'] .strength-seg:nth-child(1) {
+    background: var(--destructive);
+  }
+  .strength-wrap[data-strength='fair'] .strength-seg:nth-child(1),
+  .strength-wrap[data-strength='fair'] .strength-seg:nth-child(2) {
+    background: var(--warn);
+  }
+  .strength-wrap[data-strength='good'] .strength-seg {
+    background: var(--ok);
+  }
+
   .back-link {
     @apply inline-flex items-center gap-1.5 justify-self-start rounded-md text-sm font-medium
-      text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px]
-      focus-visible:ring-ring/50;
+      text-muted-foreground transition-colors outline-none hover:text-foreground
+      focus-visible:ring-[3px] focus-visible:ring-ring/50;
   }
   .rail-link {
-    @apply flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm outline-none
-      hover:bg-foreground/5 focus-visible:ring-[3px] focus-visible:ring-ring/50
+    @apply flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors outline-none
+      hover:bg-foreground/6 focus-visible:ring-[3px] focus-visible:ring-ring/50
       focus-visible:ring-inset aria-[current=page]:bg-accent aria-[current=page]:font-medium
       aria-[current=page]:text-accent-foreground;
   }
   .rail-number {
-    @apply min-w-7 shrink-0 text-right font-medium text-muted-foreground tabular-nums;
+    @apply min-w-8 shrink-0 text-right font-mono text-xs font-medium text-muted-foreground
+      tabular-nums;
   }
 
   .item {
-    @apply rounded-xl border border-border bg-card;
+    @apply rounded-xl border border-border/90 bg-card transition-[border-color,box-shadow]
+      duration-150 hover:border-foreground/20;
+    box-shadow: 0 2px 8px -4px rgb(0 0 0 / 0.14);
   }
   .item-toggle {
     @apply flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-xl py-2.5 pr-2
@@ -379,13 +823,16 @@
       focus-visible:ring-inset;
   }
   .item-chevron {
-    @apply size-4 shrink-0 text-muted-foreground transition-transform;
+    @apply size-4 shrink-0 text-muted-foreground transition-transform duration-200;
   }
   .item-toggle[aria-expanded='true'] .item-chevron {
     rotate: 90deg;
+    color: var(--primary);
   }
   .item-body {
-    @apply border-t border-border py-2 pr-2 pl-10 font-mono text-sm leading-relaxed;
+    @apply border-t border-border/80 bg-background/35 py-2.5 pr-2.5 pl-10 font-mono text-sm
+      leading-relaxed;
+    animation: arrive-up 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   }
   .line {
     @apply flex min-h-8 items-start gap-2 py-0.5;
@@ -395,32 +842,33 @@
   }
 
   .modal {
-    @apply m-auto w-[min(27rem,calc(100vw-2rem))] rounded-xl border border-border bg-popover p-6
+    @apply m-auto w-[min(27rem,calc(100vw-2rem))] rounded-2xl border border-border bg-popover p-6
       text-popover-foreground shadow-xl;
     opacity: 0;
-    translate: 0 0.5rem;
+    transform: translateY(0.5rem) scale(0.97);
     transition:
-      opacity 0.18s ease-out,
-      translate 0.18s ease-out,
-      display 0.18s allow-discrete,
-      overlay 0.18s allow-discrete;
+      opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+      transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+      display 0.2s allow-discrete,
+      overlay 0.2s allow-discrete;
   }
   .modal[open] {
     opacity: 1;
-    translate: 0;
+    transform: translateY(0) scale(1);
     @starting-style {
       opacity: 0;
-      translate: 0 0.5rem;
+      transform: translateY(0.5rem) scale(0.97);
     }
   }
   .modal::backdrop {
-    background: oklch(0.15 0.015 180 / 0.55);
+    background: oklch(0.12 0.02 265 / 0.62);
+    backdrop-filter: blur(5px);
   }
 
   #toast {
-    @apply fixed inset-x-4 bottom-6 z-50 mx-auto w-fit max-w-[calc(100vw-2rem)] rounded-lg
-      bg-foreground px-4 py-2.5 text-sm font-medium text-background shadow-lg;
-    animation: arrive 0.2s ease-out;
+    @apply fixed inset-x-4 bottom-6 z-50 mx-auto w-fit max-w-[calc(100vw-2rem)] rounded-xl border
+      border-border/40 bg-foreground px-4 py-2.5 text-sm font-medium text-background shadow-xl;
+    animation: arrive-up 0.24s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   /* Which part of a box page shows, by `#box[data-state]`. */
@@ -437,14 +885,42 @@
     animation: refuse 0.35s ease-in-out;
   }
   #box[data-state='open'] > .when-open {
-    animation: arrive 0.3s ease-out;
+    animation: arrive-up 0.32s cubic-bezier(0.16, 1, 0.3, 1);
   }
 }
 
-@keyframes arrive {
+@keyframes arrive-up {
   from {
     opacity: 0;
-    translate: 0 0.5rem;
+    translate: 0 0.75rem;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes door-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes beacon {
+  0% {
+    opacity: 0.75;
+    transform: scale(0.95);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(2.1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.1);
   }
 }
 @keyframes refuse {
@@ -464,9 +940,11 @@
   ::after,
   ::backdrop {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+  .vault-chassis,
   .wall {
     transform: none;
   }

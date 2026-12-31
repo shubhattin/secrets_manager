@@ -20,8 +20,8 @@ mod vault;
 use dom::{closest, document, listen, window};
 use wasm_bindgen::prelude::*;
 use web_sys::{
-  Event, HtmlElement, HtmlFormElement, HtmlInputElement, KeyboardEvent, MouseEvent, PointerEvent,
-  SubmitEvent, VisibilityState,
+  Element, Event, HtmlElement, HtmlFormElement, HtmlInputElement, KeyboardEvent, MouseEvent,
+  PointerEvent, SubmitEvent, VisibilityState,
 };
 
 #[wasm_bindgen(start)]
@@ -94,6 +94,8 @@ fn on_click(event: MouseEvent) {
     Some("generate") => vault::generate_password(&control),
     Some("delete-item-open") => vault::ask_delete_item(&control),
     Some("rekey-open") => vault::ask_rekey(),
+    Some("close-showcase") => landing::close_showcase(),
+    Some("demo-sample") => landing::fill_sample(),
     _ => {}
   }
 }
@@ -134,16 +136,21 @@ fn on_input(event: Event) {
     Some("items") => vault::filter_items(),
     _ => {}
   }
-  if let Some(meter) = target
-    .get_attribute("data-meter")
-    .and_then(|id| dom::by_id(&id))
-  {
-    rate(&meter, &dom::value(&target));
-  }
+  rate_field(&target);
   if let Some(editor) = closest(&target, "[data-editor]") {
     let _ = editor.set_attribute("data-dirty", "");
   }
   landing::on_input(&target);
+}
+
+/// Update the strength bar and hint text tied to `target`, if it has `data-meter`.
+pub(crate) fn rate_field(target: &Element) {
+  if let Some(meter) = target
+    .get_attribute("data-meter")
+    .and_then(|id| dom::by_id(&id))
+  {
+    rate(&meter, &dom::value(target));
+  }
 }
 
 /// Show or hide the passkey in the field next to `button`.
@@ -162,10 +169,22 @@ fn peek(button: &HtmlElement) {
 
 fn rate(meter: &HtmlElement, passkey: &str) {
   use vault_core::text::{Strength, passkey_strength};
-  meter.set_text_content(Some(match passkey_strength(passkey) {
-    _ if passkey.is_empty() => "",
-    Strength::Weak => "Easy to guess. Make it longer, for example a few random words.",
-    Strength::Fair => "Fair. Another word or two would make it much harder to guess.",
-    Strength::Good => "Looks hard to guess, unless it's a known phrase.",
-  }));
+  let (level, hint) = match passkey_strength(passkey) {
+    _ if passkey.is_empty() => ("", ""),
+    Strength::Weak => (
+      "weak",
+      "Easy to guess. Make it longer, for example a few random words.",
+    ),
+    Strength::Fair => (
+      "fair",
+      "Fair. Another word or two would make it much harder to guess.",
+    ),
+    Strength::Good => ("good", "Looks hard to guess, unless it's a known phrase."),
+  };
+  let _ = meter.set_attribute("data-strength", level);
+  if let Some(line) = dom::find(meter, "[data-meter-text]") {
+    line.set_text_content(Some(hint));
+  } else {
+    meter.set_text_content(Some(hint));
+  }
 }

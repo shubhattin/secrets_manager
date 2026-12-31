@@ -44,10 +44,18 @@ const INTER: Font = fontsource_font!(
     subset: Latin,
     host: Asset,
 );
-/// What's in the boxes, and ciphertext.
+/// Geometric display type for headlines and vault titles.
+const SPACE_GROTESK: Font = fontsource_font!(
+    SPACE_GROTESK,
+    weight: [500, 600, 700],
+    style: Normal,
+    subset: Latin,
+    host: Asset,
+);
+/// What's in the boxes, plate numbers, and ciphertext.
 const JETBRAINS_MONO: Font = fontsource_font!(
     JETBRAINS_MONO,
-    weight: 400,
+    weight: [400, 500],
     style: Normal,
     subset: Latin,
     host: Asset,
@@ -138,6 +146,7 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
             <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
             <link rel="manifest" href="/manifest.json">
             topcoat::font::link(font: INTER)
+            topcoat::font::link(font: SPACE_GROTESK)
             topcoat::font::link(font: JETBRAINS_MONO, preload: false)
             <link rel="stylesheet" href=(tailwind::stylesheet!())>
             <meta name="vault-wasm" content=(VAULT_WASM)>
