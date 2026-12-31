@@ -130,7 +130,7 @@ pub fn set_busy(form: &Element, busy: bool) {
 }
 
 /// Hide the elements matching `selector` whose `data-search` doesn't contain
-/// `query`. Elements without one (an item being edited) stay.
+/// `query`. Elements without one (an item being edited) stay and count as shown.
 pub fn filter(selector: &str, query: &str) {
   let query = query.trim().to_lowercase();
   let (mut shown, mut total) = (0, 0);

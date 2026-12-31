@@ -9,8 +9,9 @@ pub fn clean_box_name(raw: &str) -> Option<String> {
   (!name.is_empty() && name.chars().count() <= BOX_NAME_MAX).then_some(name)
 }
 
-/// Split a `label: value` line, so that copying can take just the value. URLs,
-/// times and long sentences are not labels.
+/// Split a `label: value` line, so that copying can take just the value. The label
+/// keeps its separator and the space after it. URLs, times and long sentences are
+/// not labels.
 pub fn split_label(line: &str) -> Option<(&str, &str)> {
   let at = line.find([':', '='])?;
   let (label, rest) = (&line[..at], &line[at + 1..]);
@@ -19,7 +20,8 @@ pub fn split_label(line: &str) -> Option<(&str, &str)> {
     && label.trim().chars().count() <= 24
     && !value.is_empty()
     && !rest.starts_with("//");
-  is_label.then_some((&line[..=at], value))
+  let start = line.trim_end().len() - value.len();
+  is_label.then_some((&line[..start], value))
 }
 
 /// No look-alikes (`0O`, `1lI`), and only symbols most sites accept.
@@ -100,9 +102,10 @@ mod tests {
 
   #[test]
   fn labels() {
-    assert_eq!(split_label("pass: a:b"), Some(("pass:", "a:b")));
+    assert_eq!(split_label("pass: a:b"), Some(("pass: ", "a:b")));
     assert_eq!(split_label("API_KEY=xyz=="), Some(("API_KEY=", "xyz==")));
-    assert_eq!(split_label("पासवर्ड : १२३"), Some(("पासवर्ड :", "१२३")));
+    assert_eq!(split_label("पासवर्ड : १२३"), Some(("पासवर्ड : ", "१२३")));
+    assert_eq!(split_label("pin:\t42  "), Some(("pin:\t", "42")));
     for line in ["https://example.com", "10:30", "note:", "plain", ": x"] {
       assert_eq!(split_label(line), None, "{line}");
     }

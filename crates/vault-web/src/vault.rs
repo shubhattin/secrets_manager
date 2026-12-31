@@ -420,7 +420,7 @@ pub fn copy_line(control: &HtmlElement) {
   let Some(line) = line else { return };
   match split_label(&line) {
     Some((label, value)) => {
-      let label = label.trim_end_matches([':', '=']).trim();
+      let label = label.trim().trim_end_matches([':', '=']).trim();
       copy(value.to_owned(), format!("Copied what follows “{label}”."));
     }
     None => copy(line, "Copied the line.".to_owned()),

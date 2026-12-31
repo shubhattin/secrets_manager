@@ -5,13 +5,14 @@
 use topcoat::{
   Result,
   context::Cx,
-  icon::{icon, iconify::iconify_icon},
+  icon::iconify::iconify_icon,
   router::href,
   view::{View, attributes, component, view},
 };
 
 use crate::components::button::{ButtonSize, ButtonVariant, button, button_variants};
 use crate::components::header::site_header;
+use crate::components::icon::icon;
 use crate::components::input::input;
 use crate::components::label::label;
 

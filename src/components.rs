@@ -10,5 +10,6 @@ pub mod popover;
 
 pub mod door;
 pub mod header;
+pub mod icon;
 pub mod modal;
 pub mod passkey;

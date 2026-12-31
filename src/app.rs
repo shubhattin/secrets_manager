@@ -18,7 +18,7 @@ use topcoat::{
   context::Cx,
   cookie::CookieLayer,
   font::{Font, fontsource::fontsource_font},
-  icon::{icon, iconify::iconify_icon},
+  icon::iconify::iconify_icon,
   router::{
     LayerFn, Path, Router, RouterBuilderDiscoverExt, Slot, StatusCode,
     error::{NotFoundError, redirect},
@@ -29,6 +29,7 @@ use topcoat::{
 };
 
 use crate::components::button::{ButtonSize, ButtonVariant, button_variants};
+use crate::components::icon::icon;
 use crate::features::auth::current_user;
 use crate::features::security;
 use crate::features::theme::theme;
@@ -47,8 +48,7 @@ const HANKEN_GROTESK: Font = fontsource_font!(
     host: Asset,
 );
 /// What's in the boxes, and ciphertext.
-const JETBRAINS_MONO: Font =
-  fontsource_font!(
+const JETBRAINS_MONO: Font = fontsource_font!(
     JETBRAINS_MONO,
     weight: 400,
     style: Normal,

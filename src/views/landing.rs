@@ -8,13 +8,14 @@
 use topcoat::{
   Result,
   context::Cx,
-  icon::{icon, iconify::iconify_icon},
+  icon::iconify::iconify_icon,
   view::{View, attributes, component, view},
 };
 
 use crate::components::button::{ButtonSize, ButtonVariant, button_variants};
 use crate::components::door::door_leaf;
 use crate::components::header::site_header;
+use crate::components::icon::icon;
 use crate::components::passkey::passkey_field;
 
 /// Number, name, and what's on the slip inside. All made up.
@@ -88,7 +89,7 @@ pub async fn landing(cx: &Cx) -> Result<impl View> {
                     }
                 </div>
                 <p class="mt-4 text-center text-sm text-muted-foreground">
-                    "Sample boxes. Click a door to open it."
+                    "Sample boxes. Open a door to look inside."
                 </p>
             </div>
         </section>
@@ -144,7 +145,7 @@ pub async fn landing(cx: &Cx) -> Result<impl View> {
                         <p
                             id="demo-result"
                             role="status"
-                            class="mt-4 flex min-h-11 items-center rounded-lg text-muted-foreground lg:mt-6.5"
+                            class="mt-4 flex min-h-11 items-center text-muted-foreground data-[result=open]:font-medium data-[result=open]:text-primary data-[result=shut]:text-destructive lg:mt-6.5"
                         >
                             "Enter the same passkey, or a wrong one."
                         </p>

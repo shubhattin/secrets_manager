@@ -50,6 +50,11 @@ async fn main() {
 
   let cli = MigrateCli::parse();
 
+  if matches!(cli.command, Some(MigrateSubcommands::Fresh)) {
+    eprintln!("Refusing `fresh`: it drops every table, and with them every secret.");
+    std::process::exit(1);
+  }
+
   let Some(url) = cli.database_url.clone() else {
     eprintln!("Set PG_DATABASE_URL or pass -u/--database-url");
     std::process::exit(1);

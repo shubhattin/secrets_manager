@@ -5,11 +5,12 @@
 use topcoat::{
   Result,
   context::Cx,
-  icon::{icon, iconify::iconify_icon},
+  icon::iconify::iconify_icon,
   view::{Attributes, Child, View, attributes, component, view},
 };
 
 use super::button::{ButtonVariant, button};
+use super::icon::icon;
 
 /// Attributes for a button that opens the [`modal`] with this id.
 pub fn opens(cx: &Cx, id: &str) -> Attributes {

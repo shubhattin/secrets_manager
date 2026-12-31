@@ -4,10 +4,11 @@
 use topcoat::{
   Result,
   context::Cx,
-  icon::{icon, iconify::iconify_icon},
+  icon::iconify::iconify_icon,
   view::{View, attributes, component, view},
 };
 
+use super::icon::icon;
 use super::input::input;
 use super::label::label;
 

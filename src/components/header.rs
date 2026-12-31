@@ -3,7 +3,7 @@
 use topcoat::{
   Result,
   context::Cx,
-  icon::{icon, iconify::iconify_icon},
+  icon::iconify::iconify_icon,
   router::{href, request::original_uri},
   view::{View, attributes, component, element_id, view},
 };
@@ -11,6 +11,7 @@ use topcoat::{
 use super::button::{ButtonSize, ButtonVariant, button, button_variants};
 use super::door::brand_mark;
 use super::floating::FloatingAlign;
+use super::icon::icon;
 use super::popover::{popover, popover_content, popover_trigger};
 use crate::features::auth::User;
 use crate::features::theme::{Theme, theme};

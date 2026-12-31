@@ -9,7 +9,7 @@
 use topcoat::{
   Result,
   context::Cx,
-  icon::{icon, iconify::iconify_icon},
+  icon::iconify::iconify_icon,
   router::href,
   view::{View, attributes, component, view},
 };
@@ -20,6 +20,7 @@ use crate::components::button::{ButtonSize, ButtonVariant, button};
 use crate::components::door::door_leaf;
 use crate::components::floating::FloatingAlign;
 use crate::components::header::site_header;
+use crate::components::icon::icon;
 use crate::components::input::input;
 use crate::components::label::label;
 use crate::components::modal::{modal, modal_cancel, opens};
@@ -121,33 +122,31 @@ pub async fn wall_page(
     site_header(user: Some(user))
     <main id="main" class="mx-auto max-w-6xl px-4 pt-10 pb-24 sm:px-6">
         alert(text: error)
-        <div class="flex flex-wrap items-center gap-x-6 gap-y-4">
-            <h1 class="font-display text-3xl">"Your boxes"</h1>
-            <div class="flex flex-1 flex-wrap justify-end gap-3">
-                if boxes.len() > 6 {
-                    input(
-                        attrs: attributes! {
-                            type="search"
-                            class="h-10 w-full sm:w-56"
-                            placeholder="Find a box"
-                            aria-label="Find a box"
-                            autocomplete="off"
-                            data-filter="#wall > li"
-                        }
+        <div class="flex flex-wrap items-center gap-3">
+            <h1 class="flex-1 font-display text-3xl">"Your boxes"</h1>
+            if boxes.len() > 6 {
+                input(
+                    attrs: attributes! {
+                        type="search"
+                        class="h-10 max-sm:order-last sm:w-56"
+                        placeholder="Find a box"
+                        aria-label="Find a box"
+                        autocomplete="off"
+                        data-filter="#wall > li"
+                    }
+                )
+            }
+            if !boxes.is_empty() {
+                button(
+                    size: ButtonSize::Lg,
+                    attrs: opens(cx, "new-box"),
+                    icon(
+                        data: iconify_icon!("lucide:plus"),
+                        attrs: attributes! { class="size-4" }
                     )
-                }
-                if !boxes.is_empty() {
-                    button(
-                        size: ButtonSize::Lg,
-                        attrs: opens(cx, "new-box"),
-                        icon(
-                            data: iconify_icon!("lucide:plus"),
-                            attrs: attributes! { class="size-4" }
-                        )
-                        "New box"
-                    )
-                }
-            </div>
+                    "New box"
+                )
+            }
         </div>
         if boxes.is_empty() {
             <div
