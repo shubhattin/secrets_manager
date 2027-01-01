@@ -48,7 +48,7 @@ pub async fn landing(cx: &Cx) -> Result<impl View> {
                     <div class="anim-up">
                         <span class="eyebrow-pill">
                             <span class="status-dot" aria-hidden="true"></span>
-                            "Browser-side AES-256 · Zero-knowledge"
+                            "Argon2id + XChaCha20-Poly1305"
                         </span>
                     </div>
                     <h1
@@ -97,26 +97,26 @@ pub async fn landing(cx: &Cx) -> Result<impl View> {
                     >
                         <div>
                             <dt class="font-mono text-xs font-medium text-foreground">
-                                "AES-256-CBC"
+                                "Argon2id"
                             </dt>
                             <dd class="mt-1 text-xs text-muted-foreground">
-                                "Sealed in browser"
+                                "Memory-hard against guessing"
                             </dd>
                         </div>
                         <div>
                             <dt class="font-mono text-xs font-medium text-foreground">
-                                "RAM-only keys"
+                                "XChaCha20-Poly1305"
                             </dt>
                             <dd class="mt-1 text-xs text-muted-foreground">
-                                "Never stored or sent"
+                                "Authenticated, tamper-evident"
                             </dd>
                         </div>
                         <div>
                             <dt class="font-mono text-xs font-medium text-foreground">
-                                "5 min auto-lock"
+                                "Per-box salted keys"
                             </dt>
                             <dd class="mt-1 text-xs text-muted-foreground">
-                                "Drafts stay sealed"
+                                "Never stored in the clear"
                             </dd>
                         </div>
                     </dl>
@@ -193,20 +193,40 @@ pub async fn landing(cx: &Cx) -> Result<impl View> {
                             "This runs the vault's exact Rust encryption compiled to WebAssembly right in this tab. Nothing typed here ever touches a network."
                         </p>
                     </div>
-                    <button
-                        type="button"
-                        data-act="demo-sample"
-                        class=(topcoat::view::class!(
-                            button_variants(ButtonVariant::Outline, ButtonSize::Sm),
-                            "font-mono text-xs",
-                        ))
-                    >
-                        icon(
-                            data: iconify_icon!("lucide:key-round"),
-                            attrs: attributes! { class="size-3.5 text-primary" }
-                        )
-                        "Fill sample passkey"
-                    </button>
+                    <div class="flex flex-wrap gap-2">
+                        <button
+                            type="button"
+                            data-act="demo-sample"
+                            class=(topcoat::view::class!(
+                                button_variants(ButtonVariant::Outline, ButtonSize::Sm),
+                                "font-mono text-xs",
+                            ))
+                        >
+                            icon(
+                                data: iconify_icon!("lucide:key-round"),
+                                attrs: attributes! { class="size-3.5 text-primary" }
+                            )
+                            "Fill sample passkey"
+                        </button>
+                        <button
+                            id="demo-tamper"
+                            type="button"
+                            data-act="demo-tamper"
+                            aria-pressed="false"
+                            disabled=""
+                            title="Change one character of the ciphertext, as someone with access to the database could"
+                            class=(topcoat::view::class!(
+                                button_variants(ButtonVariant::Outline, ButtonSize::Sm),
+                                "font-mono text-xs",
+                            ))
+                        >
+                            icon(
+                                data: iconify_icon!("lucide:pencil"),
+                                attrs: attributes! { class="size-3.5 text-primary" }
+                            )
+                            <span data-label="">"Tamper 1 char"</span>
+                        </button>
+                    </div>
                 </div>
 
                 <div id="demo" class="workbench mt-10">
@@ -274,8 +294,8 @@ pub async fn landing(cx: &Cx) -> Result<impl View> {
                                 data-sealed="false"
                             >
                                 <div class="cipher-bar">
-                                    <span>"AES-256-CBC · SHA-256 KEY"</span>
-                                    <span id="demo-meta">"IV 16B · waiting"</span>
+                                    <span>"XChaCha20-Poly1305"</span>
+                                    <span id="demo-meta">"Argon2id · waiting"</span>
                                 </div>
                                 <output
                                     id="demo-cipher"
@@ -429,7 +449,7 @@ pub async fn landing(cx: &Cx) -> Result<impl View> {
                                 <p
                                     class="mt-1 text-sm leading-relaxed text-muted-foreground"
                                 >
-                                    "Anyone with a copy of the database could test millions of guesses a second. Four or five random words hold up well."
+                                    "Argon2id makes every guess cost 32 MiB of memory and real time, so someone with a copy of the database can try far fewer. A short or common passkey still falls in the end: use four or more random words."
                                 </p>
                             </div>
                         </article>
@@ -504,7 +524,7 @@ pub async fn landing(cx: &Cx) -> Result<impl View> {
                     data: iconify_icon!("lucide:shield-check"),
                     attrs: attributes! { class="size-4 text-primary" }
                 )
-                "Encrypted with AES-256 in your browser."
+                "Encrypted in your browser with XChaCha20-Poly1305, under a salted Argon2id key per box."
             </div>
             <a
                 href="/login"

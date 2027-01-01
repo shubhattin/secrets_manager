@@ -21,6 +21,8 @@ zeroize = "1.9"
 [dependencies.web-sys]
 version = "0.3"
 features = [
+    "AbortController",
+    "AbortSignal",
     "Clipboard",
     "Crypto",
     "CssStyleDeclaration",
@@ -49,11 +51,13 @@ features = [
     "KeyboardEvent",
     "Location",
     "MediaQueryList",
+    "MessageEvent",
     "MouseEvent",
     "Navigator",
     "Node",
     "NodeList",
     "PageTransitionEvent",
+    "Performance",
     "PointerEvent",
     "PopStateEvent",
     "Request",
@@ -66,4 +70,8 @@ features = [
     "UrlSearchParams",
     "VisibilityState",
     "Window",
+    "Worker",
+    "WorkerOptions",
+    "WorkerType",
+    "console",
 ]

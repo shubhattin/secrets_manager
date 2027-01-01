@@ -51,7 +51,8 @@ pub enum Strength {
 }
 
 /// A rough guess at how hard a passkey is to guess, for a hint while choosing
-/// one. The key is a single fast hash of it, so only length really helps.
+/// one. Argon2id makes each guess dear, but a short passkey needs few guesses, so only
+/// length really helps.
 pub fn passkey_strength(passkey: &str) -> Strength {
   let chars: Vec<char> = passkey.chars().collect();
   let mut unique = chars.clone();

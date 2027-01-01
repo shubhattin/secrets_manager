@@ -2,12 +2,12 @@
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use vault_core::api::Reply;
+use vault_core::api::{Refusal, Reply};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{Request, RequestInit, Response};
+use web_sys::{AbortController, Request, RequestInit, Response};
 
-use crate::dom::window;
+use crate::dom::{Timer, window};
 
 pub async fn fetch(request: &Request) -> Result<Response, JsValue> {
   JsFuture::from(window().fetch_with_request(request))
@@ -20,37 +20,111 @@ pub async fn text(response: &Response) -> Result<String, JsValue> {
   text.as_string().ok_or(JsValue::NULL)
 }
 
-/// `POST` JSON to an `/api/boxes/*` endpoint. The error is a message for the user;
-/// in each case nothing was saved.
-pub async fn post<T: DeserializeOwned>(url: &str, body: &impl Serialize) -> Result<T, String> {
-  let json = serde_json::to_string(body).map_err(|e| e.to_string())?;
-  let offline = |_: JsValue| {
-    "Couldn't reach the server, so this may not be saved. Check your connection and try again."
-      .to_owned()
-  };
-  let init = RequestInit::new();
-  init.set_method("POST");
-  init.set_body(&JsValue::from_str(&json));
-  let request = Request::new_with_str_and_init(url, &init).map_err(offline)?;
-  let _ = request.headers().set("content-type", "application/json");
-  let response = fetch(&request).await.map_err(offline)?;
-  match response.status() {
-    200 => {}
-    401 => {
-      return Err(
-        "You've been signed out, so nothing was saved. Sign in again in another tab, then retry here."
-          .to_owned(),
-      );
-    }
-    413 => return Err("That's too large to save (the limit is about 4 MB).".to_owned()),
-    status => {
-      return Err(format!(
-        "The server refused this (error {status}). Try again."
-      ));
+/// Why a [`post`] didn't work out.
+#[derive(Debug)]
+pub enum Failure {
+  /// The server said no. Nothing was saved.
+  Refused(Refusal),
+  /// Nothing was saved, for the reason given.
+  NotSaved(String),
+  /// No usable answer: it may have been saved, or not.
+  Unanswered,
+}
+
+impl Failure {
+  /// For the user.
+  pub fn message(&self) -> &str {
+    match self {
+      Self::Refused(refusal) => refusal.message(),
+      Self::NotSaved(message) => message,
+      Self::Unanswered => {
+        "Couldn't reach the server, so this may not be saved. Check your connection and try again."
+      }
     }
   }
-  let body = text(&response).await.map_err(offline)?;
-  let reply: Reply<T> =
-    serde_json::from_str(&body).map_err(|_| "The server's answer made no sense.".to_owned())?;
-  reply.map_err(|refusal| refusal.message().to_owned())
+}
+
+/// How long an answer may take: half a minute, and on top of that the time a large
+/// request needs at 50 KB a second.
+fn timeout_ms(request_bytes: usize) -> i32 {
+  30_000 + i32::try_from(request_bytes / 50).unwrap_or(i32::MAX / 2)
+}
+
+/// `POST` JSON to an `/api/boxes/*` endpoint.
+pub async fn post<T: DeserializeOwned>(url: &str, body: &impl Serialize) -> Result<T, Failure> {
+  let json = serde_json::to_string(body).map_err(|e| Failure::NotSaved(e.to_string()))?;
+  let answer = exchange(url, &json).await;
+  let (status, body) = answer.map_err(|_| Failure::Unanswered)?;
+  outcome(status, &body)
+}
+
+/// Send `json`; returns the status and the whole body of the answer.
+async fn exchange(url: &str, json: &str) -> Result<(u16, String), JsValue> {
+  let controller = AbortController::new()?;
+  let init = RequestInit::new();
+  init.set_method("POST");
+  init.set_body(&JsValue::from_str(json));
+  init.set_signal(Some(&controller.signal()));
+  let request = Request::new_with_str_and_init(url, &init)?;
+  request.headers().set("content-type", "application/json")?;
+  // Until the body is there, too: dropped at the end of this function.
+  let _timer = Timer::after(timeout_ms(json.len()), move || controller.abort());
+  let response = fetch(&request).await?;
+  Ok((response.status(), text(&response).await?))
+}
+
+/// What an answer says about the write. Only this app's own refusals, and statuses from
+/// before it does anything, mean that nothing was saved: a gateway can fail or give up
+/// after the database has committed.
+fn outcome<T: DeserializeOwned>(status: u16, body: &str) -> Result<T, Failure> {
+  let not_saved = match status {
+    200 => {
+      let reply: Reply<T> = serde_json::from_str(body).map_err(|_| Failure::Unanswered)?;
+      return reply.map_err(Failure::Refused);
+    }
+    401 => {
+      "You've been signed out, so nothing was saved. Sign in again in another tab, then retry here."
+        .to_owned()
+    }
+    413 => "That's too large to save (the limit is about 4 MB).".to_owned(),
+    400..=499 => format!("The server refused this (error {status}). Try again."),
+    _ => return Err(Failure::Unanswered),
+  };
+  Err(Failure::NotSaved(not_saved))
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn only_a_clear_no_means_that_nothing_was_saved() {
+    assert!(matches!(outcome::<()>(200, r#"{"Ok":null}"#), Ok(())));
+    let refused = outcome::<()>(200, r#"{"Err":"Changed"}"#);
+    assert!(matches!(refused, Err(Failure::Refused(Refusal::Changed))));
+    for status in [400, 401, 403, 404, 413, 422] {
+      let refused = outcome::<()>(status, "");
+      assert!(matches!(refused, Err(Failure::NotSaved(_))), "{status}");
+    }
+    for (status, body) in [
+      (500, ""),
+      (502, "Bad gateway"),
+      (504, r#"{"Ok":null}"#),
+      (200, ""),
+      (200, "<html>"),
+      (200, r#"{"Ok":nu"#),
+      (204, ""),
+      (302, ""),
+      (0, ""),
+    ] {
+      let unclear = outcome::<()>(status, body);
+      assert!(matches!(unclear, Err(Failure::Unanswered)), "{status}");
+    }
+  }
+
+  #[test]
+  fn large_requests_get_more_time() {
+    assert_eq!(timeout_ms(100), 30_002);
+    assert_eq!(timeout_ms(4 * 1024 * 1024), 113_886);
+  }
 }

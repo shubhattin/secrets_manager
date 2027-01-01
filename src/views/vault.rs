@@ -1,6 +1,7 @@
 //! `/vault` and `/vault/{box_id}`.
 //!
-//! The box page carries the encrypted items in `data-items`. `crates/vault-web`
+//! The box page carries the encrypted items in `data-items`, and what belongs to them
+//! (`data-crypto-version`, `data-key-envelope`). `crates/vault-web`
 //! decrypts them, switches `#box`'s `data-state` (`locked`, `new`, `open`; the
 //! `.when-*` classes show the matching parts) and fills copies of the
 //! `<template>`s here, so all markup stays in this file. It finds things by the
@@ -13,7 +14,6 @@ use topcoat::{
   router::href,
   view::{View, attributes, component, view},
 };
-use vault_core::api::Item;
 use vault_core::text::BOX_NAME_MAX;
 
 use crate::components::button::{ButtonSize, ButtonVariant, button};
@@ -27,7 +27,7 @@ use crate::components::modal::{modal, modal_cancel, opens};
 use crate::components::passkey::passkey_field;
 use crate::components::popover::{popover, popover_content, popover_trigger};
 use crate::features::auth::User;
-use crate::features::boxes::{self, BoxSummary, box_id};
+use crate::features::boxes::{self, BoxContents, BoxSummary, box_id};
 
 fn count_label(items: u64) -> String {
   match items {
@@ -217,15 +217,20 @@ pub async fn box_page(
   user: &User,
   boxes: &[BoxSummary],
   id: i32,
-  items: &[Item],
+  contents: &BoxContents,
   error: Option<&str>,
 ) -> Result<impl View> {
   let name = boxes
     .iter()
     .find(|b| b.id == id)
     .map_or("", |b| b.name.as_str());
+  let items = &contents.items;
   let json = serde_json::to_string(items)?;
-  let state = if items.is_empty() { "new" } else { "locked" };
+  let state = if items.is_empty() && contents.key_envelope.is_none() {
+    "new"
+  } else {
+    "locked"
+  };
   Ok(view! {
     site_header(user: Some(user))
     <main
@@ -263,6 +268,10 @@ pub async fn box_page(
         <section
             id="box"
             data-box-id=(id)
+            data-crypto-version=(contents.version)
+            if let Some(envelope) = &contents.key_envelope {
+                data-key-envelope=(envelope)
+            }
             data-items=(json)
             data-state=(state)
             class="min-w-0 max-lg:-mt-6"
@@ -447,6 +456,43 @@ async fn open_panel(cx: &Cx) -> Result<impl View> {
             "Add item"
         )
     </div>
+    <p
+        id="weak-passkey"
+        class="mt-4 flex items-center gap-2 text-sm text-muted-foreground"
+        hidden=""
+    >
+        icon(
+            data: iconify_icon!("lucide:triangle-alert"),
+            attrs: attributes! { class="size-4 shrink-0 text-warn" }
+        )
+        "This box's passkey is easy to guess. “Change passkey” in the box menu gives it a better one."
+    </p>
+    <div
+        id="upgrade"
+        class="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm"
+        hidden=""
+    >
+        icon(
+            data: iconify_icon!("lucide:shield-check"),
+            attrs: attributes! { class="size-4 shrink-0 text-primary" }
+        )
+        <div
+            id="upgrade-ask"
+            class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3"
+        >
+            <p class="min-w-60 flex-1">
+                "All items are open. If their names look right, upgrade this box to v2 encryption. From then on all of it opens with the passkey the box was opened with."
+            </p>
+            button(
+                variant: ButtonVariant::Outline,
+                attrs: attributes! { type="button" data-act="upgrade" },
+                "Upgrade this box"
+            )
+        </div>
+        <p id="upgrade-choose" class="min-w-60 flex-1" hidden="">
+            "Saved passkeys opened this box, and its items don't all have the same one. To upgrade it to v2 encryption, lock it, then open it with the passkey all of it should have."
+        </p>
+    </div>
     <div id="new-item"></div>
     <ul id="items" class="mt-6 flex flex-col gap-3"></ul>
     <p id="items-empty" class="mt-6 text-muted-foreground" hidden="">
@@ -466,6 +512,9 @@ async fn open_panel(cx: &Cx) -> Result<impl View> {
             <p class="mt-1.5 text-sm text-muted-foreground">
                 "Saved with a different passkey than the one you just used. They're safe: enter their passkey to open them too."
             </p>
+            <p class="mt-1.5 text-sm text-muted-foreground">
+                "This box can get stronger encryption once every item in it is open, or the rest are deleted. From then on all of it opens with the passkey you opened the box with."
+            </p>
         </div>
         passkey_field(id: "passkey-strays", title: "Their passkey")
         <p data-error="" class="alert" role="alert" hidden=""></p>
@@ -481,6 +530,20 @@ async fn open_panel(cx: &Cx) -> Result<impl View> {
             "Lost their passkey? Delete them"
         </button>
     </form>
+    <div id="damaged" class="panel mt-10 max-w-md" hidden="">
+        <div>
+            <h2 class="font-display text-xl" data-title=""></h2>
+            <p class="mt-1.5 text-sm text-muted-foreground">
+                "The passkey is right, but what's stored isn't what was saved. It was damaged or changed outside of this app. A backup of the database may still have it."
+            </p>
+        </div>
+        <button
+            (opens(cx, "delete-strays"))
+            class="cursor-pointer self-start rounded-md text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+            "Delete what can't be read"
+        </button>
+    </div>
 })
 }
 

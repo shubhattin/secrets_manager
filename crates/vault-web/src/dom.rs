@@ -125,8 +125,13 @@ pub fn show_error(form: &Element, message: &str) {
 /// also stops Enter from submitting again.
 pub fn set_busy(form: &Element, busy: bool) {
   if let Some(button) = find(form, "button[type=submit]") {
-    let _ = button.toggle_attribute_with_force("disabled", busy);
+    set_button_busy(&button, busy);
   }
+}
+
+pub fn set_button_busy(button: &Element, busy: bool) {
+  let _ = button.toggle_attribute_with_force("disabled", busy);
+  let _ = button.set_attribute("aria-busy", if busy { "true" } else { "false" });
 }
 
 /// Hide the rows whose name doesn't contain `query`, and show the element `empty`
@@ -164,6 +169,32 @@ pub fn every(ms: i32, action: impl FnMut() + 'static) {
   let _ = window()
     .set_interval_with_callback_and_timeout_and_arguments_0(closure.as_ref().unchecked_ref(), ms);
   closure.forget();
+}
+
+/// Does something after a while, unless it is dropped before.
+pub struct Timer {
+  id: Option<i32>,
+  _action: Closure<dyn FnMut()>,
+}
+
+impl Timer {
+  pub fn after(ms: i32, action: impl FnMut() + 'static) -> Self {
+    let action = Closure::<dyn FnMut()>::new(action);
+    let id = window()
+      .set_timeout_with_callback_and_timeout_and_arguments_0(action.as_ref().unchecked_ref(), ms);
+    Self {
+      id: id.ok(),
+      _action: action,
+    }
+  }
+}
+
+impl Drop for Timer {
+  fn drop(&mut self) {
+    if let Some(id) = self.id {
+      window().clear_timeout_with_handle(id);
+    }
+  }
 }
 
 /// Resolves after `ms`.
