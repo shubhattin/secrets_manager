@@ -123,7 +123,7 @@ pub async fn wall_page(
     <main id="main" class="mx-auto max-w-6xl px-4 pt-10 pb-24 sm:px-6">
         alert(text: error)
         <div class="flex flex-wrap items-center gap-3">
-            <div class="flex flex-1 items-baseline gap-3">
+            <div class="flex flex-1 items-baseline gap-3 max-sm:basis-full">
                 <h1 class="font-display text-3xl font-semibold">"Your boxes"</h1>
                 if !boxes.is_empty() {
                     <span class="chassis-pill">(format!("{}", boxes.len()))</span>
@@ -145,7 +145,7 @@ pub async fn wall_page(
                 <select
                     aria-label="Sort boxes"
                     data-sort="boxes"
-                    class="select-field h-10"
+                    class="select-field h-10 max-sm:min-w-0 max-sm:flex-1"
                 >
                     <option value="name">"Name (A–Z)"</option>
                     <option value="updated">"Recently updated"</option>
@@ -153,6 +153,24 @@ pub async fn wall_page(
                 </select>
             }
             if !boxes.is_empty() {
+                button(
+                    variant: ButtonVariant::Outline,
+                    size: ButtonSize::Lg,
+                    attrs: attributes! {
+                        type="button"
+                        data-act="export-open"
+                        data-wasm=""
+                        disabled=""
+                        title="Download every box as one encrypted zip"
+                        aria-label="Export"
+                        class="max-sm:px-3"
+                    },
+                    icon(
+                        data: iconify_icon!("lucide:archive"),
+                        attrs: attributes! { class="size-4" }
+                    )
+                    <span class="max-sm:sr-only">"Export"</span>
+                )
                 button(
                     size: ButtonSize::Lg,
                     attrs: opens(cx, "new-box"),
@@ -229,7 +247,191 @@ pub async fn wall_page(
             </p>
         }
         new_box_dialog()
+        if !boxes.is_empty() {
+            export_dialog(boxes: boxes)
+        }
     </main>
+})
+}
+
+/// Every box, as `crates/vault-web/src/export.rs` works through them: each row's
+/// `data-state` is `loading`, `trying`, `locked`, `ready`, `skipped`, `missing`,
+/// `empty` or `failed`, and the classes below show what fits.
+#[component]
+async fn export_dialog(cx: &Cx, boxes: &[BoxSummary]) -> Result<impl View> {
+  Ok(view! {
+    modal(
+        id: "export",
+        title: "Export your vault",
+        wide: true,
+        <p class="mt-1.5 text-sm text-pretty text-muted-foreground">
+            "One zip with every box, still encrypted. Each box opens with its own passkey at "
+            <span class="font-medium text-foreground">
+                "hash.shubhattin.in/encrypt"
+            </span>
+            ", so you can read it without this app."
+        </p>
+        <ul class="export-list" role="list">
+            for b in boxes {
+                <li
+                    class="export-row"
+                    data-export-box=(b.id)
+                    data-name=(&b.name)
+                    data-state="loading"
+                >
+                    <div class="flex items-center gap-3">
+                        <span class="export-mark" aria-hidden="true">
+                            <span class="mark-spin"></span>
+                            icon(
+                                data: iconify_icon!("lucide:check"),
+                                attrs: attributes! { class="mark-ready" }
+                            )
+                            icon(
+                                data: iconify_icon!("lucide:lock-keyhole"),
+                                attrs: attributes! { class="mark-locked" }
+                            )
+                            icon(
+                                data: iconify_icon!("lucide:minus"),
+                                attrs: attributes! { class="mark-idle" }
+                            )
+                            icon(
+                                data: iconify_icon!("lucide:triangle-alert"),
+                                attrs: attributes! { class="mark-failed" }
+                            )
+                        </span>
+                        <div class="min-w-0 flex-1">
+                            <p class="truncate text-sm font-medium">(&b.name)</p>
+                            <p class="text-xs text-muted-foreground">
+                                <span data-status="" class="export-status">
+                                    "Reading…"
+                                </span>
+                                <span class="export-count">
+                                    <span class="opacity-60">" · "</span>
+                                    (count_label(b.items))
+                                </span>
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            data-act="export-skip"
+                            class="export-action"
+                            aria-label=(format!("Skip {}", b.name))
+                        >
+                            "Skip"
+                        </button>
+                        <button
+                            type="button"
+                            data-act="export-include"
+                            class="export-action"
+                            aria-label=(format!("Include {}", b.name))
+                        >
+                            "Include"
+                        </button>
+                        <button
+                            type="button"
+                            data-act="export-retry"
+                            class="export-action"
+                            aria-label=(format!("Try again: {}", b.name))
+                        >
+                            "Try again"
+                        </button>
+                    </div>
+                    <p data-note="" class="export-note" hidden=""></p>
+                    <div class="export-unlock">
+                        <form data-submit="export-passkey" class="min-h-0">
+                            <div class="flex gap-2 pt-2.5 pl-10">
+                                input(
+                                    attrs: attributes! {
+                                        type="password"
+                                        class="h-9 font-mono"
+                                        placeholder="Passkey"
+                                        aria-label=(format!("Passkey for {}", b.name))
+                                        autocomplete="off"
+                                        autocapitalize="none"
+                                        spellcheck="false"
+                                        data-1p-ignore=""
+                                        data-lpignore="true"
+                                        data-passkey=""
+                                    }
+                                )
+                                button(
+                                    variant: ButtonVariant::Secondary,
+                                    attrs: attributes! { type="submit" class="shrink-0" },
+                                    "Open"
+                                )
+                            </div>
+                            <p
+                                data-error=""
+                                class="export-refused"
+                                role="alert"
+                                hidden=""
+                            ></p>
+                        </form>
+                    </div>
+                </li>
+            }
+        </ul>
+        <details class="export-details">
+            <summary>
+                icon(
+                    data: iconify_icon!("lucide:chevron-right"),
+                    attrs: attributes! { class="export-details-chevron" }
+                )
+                "What's in the zip"
+            </summary>
+            <dl class="export-contents">
+                <dt>"README.txt"</dt>
+                <dd>"What's inside, and how to open each part."</dd>
+                <dt>"boxes/"</dt>
+                <dd>
+                    "One file per box, sealed with that box's passkey. Paste it into the Encrypt page's Decrypt tab."
+                </dd>
+                <dt>"raw/vault.json"</dt>
+                <dd>
+                    "Every box that could be read, exactly as stored and still encrypted, skipped ones included."
+                </dd>
+                <dt>"raw/decrypt.py"</dt>
+                <dd>
+                    "Opens either of them on your computer, with no website at all."
+                </dd>
+            </dl>
+        </details>
+        <p class="export-safety">
+            icon(
+                data: iconify_icon!("lucide:shield-check"),
+                attrs: attributes! { class="size-4 shrink-0" }
+            )
+            <span>
+                "Items leave this tab only encrypted. Box names, item counts and dates stay readable, as on the server. Anyone who gets the zip can try passkeys offline, so it's only as safe as your weakest one."
+            </span>
+        </p>
+        <p data-export-error="" class="alert mt-4" role="alert" hidden=""></p>
+        <div class="mt-5 flex flex-wrap items-center justify-end gap-x-3 gap-y-3">
+            <p
+                data-export-summary=""
+                class="mr-auto min-w-0 text-sm text-muted-foreground"
+                aria-live="polite"
+            >
+                "Opening your boxes…"
+            </p>
+            <div class="flex gap-2">
+                modal_cancel(id: "export")
+                button(
+                    attrs: attributes! {
+                        type="button"
+                        data-act="export-download"
+                        class="export-download"
+                        disabled=""
+                    },
+                    icon(
+                        data: iconify_icon!("lucide:download"),
+                        attrs: attributes! { class="size-4" }
+                    )
+                    "Download zip"
+                )
+            </div>
+        </div>
+    )
 })
 }
 
@@ -291,6 +493,7 @@ pub async fn box_page(
         <section
             id="box"
             data-box-id=(id)
+            data-box-name=(name)
             if let Some(envelope) = &contents.key_envelope {
                 data-key-envelope=(envelope)
             }
@@ -440,6 +643,10 @@ async fn box_header(cx: &Cx, id: i32, name: &str) -> Result<impl View> {
                         icon(data: iconify_icon!("lucide:key-round"))
                         "Change passkey"
                     </button>
+                    <button class=(item) type="button" data-act="key-file-ask">
+                        icon(data: iconify_icon!("lucide:file-key"))
+                        "Download key file…"
+                    </button>
                     <button
                         class="menu-item text-destructive"
                         (opens(cx, "delete-box"))
@@ -489,6 +696,25 @@ async fn locked_panel(cx: &Cx) -> Result<impl View> {
             )
             "Open box"
         )
+        <div class="key-file-alt">
+            <span class="key-file-or">"or"</span>
+            // A label opens the file picker by itself. The input has no `name`: the file
+            // is read in the browser, and no form can send it.
+            <label for="key-file-input" class="key-file-pick">
+                icon(
+                    data: iconify_icon!("lucide:file-key"),
+                    attrs: attributes! { class="size-4" }
+                )
+                "Use a key file"
+            </label>
+            <input
+                type="file"
+                id="key-file-input"
+                accept=".txt,text/plain"
+                class="sr-only"
+                aria-label="Use a key file"
+            >
+        </div>
     </form>
 })
 }
@@ -529,9 +755,88 @@ async fn new_panel(cx: &Cx) -> Result<impl View> {
 })
 }
 
+/// Suggests a key file, says when one no longer works, or that the box was opened with
+/// one. `crates/vault-web/src/vault/recovery.rs` picks the `data-variant`.
+#[component]
+async fn key_file_notice(cx: &Cx) -> Result<impl View> {
+  Ok(view! {
+    <div
+        id="key-file-notice"
+        class="key-notice"
+        data-variant="new"
+        role="status"
+        hidden=""
+    >
+        <span class="key-notice-icon">
+            icon(
+                data: iconify_icon!("lucide:file-key"),
+                attrs: attributes! { class="size-4" }
+            )
+        </span>
+        <p class="min-w-0 text-sm text-pretty">
+            <span class="kv-new">
+                <span class="font-medium">"Keep a key file for this box. "</span>
+                <span class="text-muted-foreground">
+                    "If you forget its passkey, it's the only way back in."
+                </span>
+            </span>
+            <span class="kv-stale">
+                <span class="font-medium">
+                    "Your old key file no longer opens this box. "
+                </span>
+                <span class="text-muted-foreground">
+                    "The passkey changed, so download a new one."
+                </span>
+            </span>
+            <span class="kv-outdated">
+                <span class="font-medium">"Opened with an older key file. "</span>
+                <span class="text-muted-foreground">
+                    "Items saved since then only open with this box's passkey or its newest key file."
+                </span>
+            </span>
+            <span class="kv-recovered">
+                <span class="font-medium">"Opened with a key file. "</span>
+                <span class="text-muted-foreground">
+                    "It's read-only until you set a new passkey."
+                </span>
+            </span>
+        </p>
+        <div class="flex shrink-0 items-center gap-1">
+            <button
+                type="button"
+                data-act="key-file-ask"
+                class="notice-action kv-new kv-stale"
+            >
+                "Download"
+            </button>
+            <button
+                type="button"
+                data-act="rekey-open"
+                class="notice-action kv-recovered"
+            >
+                "Set a new passkey"
+            </button>
+            <button
+                type="button"
+                data-act="key-file-dismiss"
+                class="icon-button size-8 kv-new kv-stale"
+                aria-label="Not now"
+                title="Not now"
+            >
+                icon(
+                    data: iconify_icon!("lucide:x"),
+                    attrs: attributes! { class="size-4" }
+                )
+            </button>
+        </div>
+    </div>
+})
+}
+
 #[component]
 async fn open_panel(cx: &Cx) -> Result<impl View> {
   Ok(view! {
+    key_file_notice()
     <div class="flex flex-wrap items-center gap-3">
         <div
             id="item-tools"
@@ -581,8 +886,11 @@ async fn open_panel(cx: &Cx) -> Result<impl View> {
     <div id="damaged" class="panel mt-10 max-w-md" hidden="">
         <div>
             <h2 class="font-display text-xl" data-title=""></h2>
-            <p class="mt-1.5 text-sm text-muted-foreground">
-                "The passkey is right, but what's stored isn't what was saved. It was damaged or changed outside of this app. A backup of the database may still have it."
+            <p class="damaged-note mt-1.5 text-sm text-muted-foreground">
+                "These don't open with the key this box was opened with. They were damaged or changed outside of this app. A backup of the database, or an export, may still have them."
+            </p>
+            <p class="stale-key-note mt-1.5 text-sm text-muted-foreground">
+                "You opened this box with a key file from before its latest passkey, so these are most likely just newer than that file. Open the box with its passkey or newest key file to read them."
             </p>
         </div>
         <button
@@ -680,7 +988,7 @@ async fn box_dialogs(cx: &Cx, id: i32, name: &str, items: usize) -> Result<impl 
         title: "Delete unreadable items",
         <form data-submit="delete-damaged" class="mt-3 flex flex-col gap-6">
             <p class="text-muted-foreground">
-                "This deletes every item in this box that can't be read. You haven't seen what's in them, and it can't be undone."
+                "This deletes every item in this box that can't be read with its key. You haven't seen what's in them, and it can't be undone. Opened with a key file? Make sure it's the newest one for this box first."
             </p>
             <p data-error="" class="alert" role="alert" hidden=""></p>
             <div class="flex justify-end gap-2">
@@ -692,6 +1000,55 @@ async fn box_dialogs(cx: &Cx, id: i32, name: &str, items: usize) -> Result<impl 
                 )
             </div>
         </form>
+    )
+    modal(
+        id: "key-file",
+        title: "Download a key file",
+        <div class="mt-3 flex flex-col gap-5">
+            <p class="text-muted-foreground">
+                "A key file opens this box without its passkey: your way back in if you ever forget it."
+            </p>
+            <ul class="key-facts">
+                <li>
+                    icon(data: iconify_icon!("lucide:shield-alert"))
+                    <span>
+                        <span class="font-medium text-foreground">
+                            "Treat it like the passkey. "
+                        </span>
+                        "Whoever has it and can sign in as you can read this box."
+                    </span>
+                </li>
+                <li>
+                    icon(data: iconify_icon!("lucide:hard-drive"))
+                    <span>
+                        <span class="font-medium text-foreground">
+                            "Keep it offline. "
+                        </span>
+                        "On a USB stick or printed, never next to an export of your vault."
+                    </span>
+                </li>
+                <li>
+                    icon(data: iconify_icon!("lucide:refresh-cw"))
+                    <span>
+                        <span class="font-medium text-foreground">
+                            "It stops working "
+                        </span>
+                        "when this box's passkey changes or it's emptied. You'll be reminded."
+                    </span>
+                </li>
+            </ul>
+            <div class="flex justify-end gap-2">
+                modal_cancel(id: "key-file")
+                button(
+                    attrs: attributes! { type="button" data-act="key-file-save" },
+                    icon(
+                        data: iconify_icon!("lucide:download"),
+                        attrs: attributes! { class="size-4" }
+                    )
+                    "Download key file"
+                )
+            </div>
+        </div>
     )
     modal(
         id: "rekey-box",

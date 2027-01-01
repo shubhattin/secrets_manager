@@ -36,6 +36,30 @@ pub fn local_full(ts_ms: i64) -> String {
     .unwrap_or_else(|| date.to_iso_string().into())
 }
 
+/// The local date at `ts_ms`, `2027-01-01`, for file names.
+pub fn local_date(ts_ms: i64) -> String {
+  let now = Date::new(&JsValue::from_f64(ts_ms as f64));
+  format!(
+    "{:04}-{:02}-{:02}",
+    now.get_full_year(),
+    now.get_month() + 1,
+    now.get_date()
+  )
+}
+
+/// The local date and time at `ts_ms`, as a zip header wants it.
+pub fn dos_time(ts_ms: i64) -> crate::export::DosTime {
+  let now = Date::new(&JsValue::from_f64(ts_ms as f64));
+  crate::export::DosTime::new(
+    now.get_full_year(),
+    now.get_month() + 1,
+    now.get_date(),
+    now.get_hours(),
+    now.get_minutes(),
+    now.get_seconds(),
+  )
+}
+
 /// Formatted timestamp for an info popover row: full local time + relative suffix,
 /// or `"Not recorded"` when `None`.
 pub fn describe(ts_ms: Option<i64>) -> String {

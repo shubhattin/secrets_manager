@@ -320,7 +320,7 @@ mod database {
 
   use super::*;
   use crate::entities::{categories, items};
-  use crate::features::boxes::{apply_delete, apply_edit, insert, replace};
+  use crate::features::boxes::{apply_delete, apply_edit, export, insert, replace};
   use crate::utils::db::{DbPool, connect};
 
   async fn test_db() -> Option<DbPool> {
@@ -405,6 +405,17 @@ mod database {
     assert_eq!(
       stored.updated_at.map(|t| t.timestamp_millis()),
       edited.updated_at
+    );
+
+    // An export reads the box as stored, and only for its owner.
+    let exported = export(&db, "test-user", box_id).await.unwrap();
+    assert_eq!(exported.name, "Timestamps");
+    assert_eq!(exported.key_envelope.as_deref(), Some(env2.as_str()));
+    assert_eq!(exported.items.len(), 1);
+    assert_eq!(exported.items[0].sealed, first_rekeyed);
+    assert_eq!(
+      export(&db, "someone-else", box_id).await,
+      Err(Refusal::NoSuchBox)
     );
 
     // Deleting the last item clears the envelope.

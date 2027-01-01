@@ -6,6 +6,8 @@
 //! JSON ([`vault_core::api`]), called by `crates/vault-web`:
 //! - `POST /api/boxes/{box_id}/items`, `…/items/{item_id}`, `…/items/{item_id}/delete`
 //! - `POST /api/boxes/{box_id}/rekey`
+//! - `GET /api/boxes/{box_id}/export`: a box exactly as stored, for the export that the
+//!   browser makes (the zip is built there, because only there can boxes be opened)
 //!
 //! Every query is limited to the signed-in user's boxes. Every write to an item locks
 //! its box first, and then does what [`rules`] says.
@@ -34,7 +36,8 @@ use topcoat::{
   },
 };
 use vault_core::api::{
-  AddItem, BoxStamp, DeleteItem, EditItem, Item, Refusal, Rekey, ReplaceItem, Reply, Sealed,
+  AddItem, BoxStamp, DeleteItem, EditItem, ExportedBox, Item, Refusal, Rekey, ReplaceItem, Reply,
+  Sealed,
 };
 use vault_core::text::clean_box_name;
 
@@ -147,33 +150,64 @@ pub struct BoxContents {
   pub items: Vec<Item>,
 }
 
-/// What's in a box, or `None` if this user has no such box.
-pub async fn contents(cx: &Cx, user_id: &str, box_id: i32) -> Result<Option<BoxContents>> {
-  // Both queries must see the same moment: an envelope doesn't fit the items from
-  // before or after its time.
-  let txn = db(cx)
+/// A box and its items, if this user has it. Both queries see the same moment: an
+/// envelope doesn't fit the items from before or after its time.
+async fn read_box(
+  db: &DbPool,
+  user_id: &str,
+  box_id: i32,
+) -> Result<Option<(categories::Model, Vec<items::Model>)>, DbErr> {
+  let txn = db
     .begin_with_config(
       Some(IsolationLevel::RepeatableRead),
       Some(AccessMode::ReadOnly),
     )
-    .await
-    .map_err(page_error("begin"))?;
-  let row = owned(user_id, box_id).one(&txn).await;
-  let Some(row) = row.map_err(page_error("load box"))? else {
+    .await?;
+  let Some(row) = owned(user_id, box_id).one(&txn).await? else {
     return Ok(None);
   };
   let items = items::Entity::find()
     .filter(items::Column::CategoryId.eq(box_id))
     .order_by_asc(items::Column::Id)
     .all(&txn)
-    .await
-    .map_err(page_error("load items"))?;
+    .await?;
+  Ok(Some((row, items)))
+}
+
+/// What's in a box, or `None` if this user has no such box.
+pub async fn contents(cx: &Cx, user_id: &str, box_id: i32) -> Result<Option<BoxContents>> {
+  let read = read_box(db(cx), user_id, box_id).await;
+  let Some((row, items)) = read.map_err(page_error("load box"))? else {
+    return Ok(None);
+  };
   Ok(Some(BoxContents {
     key_envelope: row.key_envelope,
     created_at: ts_ms(row.created_at),
     updated_at: ts_ms(row.updated_at),
     items: items.into_iter().map(item_of).collect(),
   }))
+}
+
+/// A box exactly as stored, for an export.
+pub async fn export(db: &DbPool, user_id: &str, box_id: i32) -> Reply<ExportedBox> {
+  let read = read_box(db, user_id, box_id).await;
+  let (row, items) = read
+    .map_err(unavailable("load box"))?
+    .ok_or(Refusal::NoSuchBox)?;
+  Ok(ExportedBox {
+    id: row.id,
+    name: row.description,
+    key_envelope: row.key_envelope,
+    created_at: ts_ms(row.created_at),
+    updated_at: ts_ms(row.updated_at),
+    items: items.into_iter().map(item_of).collect(),
+  })
+}
+
+#[route(GET "/api/boxes/{box_id}/export")]
+pub async fn export_box(cx: &Cx) -> Result<Json<Reply<ExportedBox>>> {
+  let user = require_user(cx).await?;
+  Ok(Json(export(db(cx), &user.id, *box_id(cx)?).await))
 }
 
 /// The box, if it is this user's.

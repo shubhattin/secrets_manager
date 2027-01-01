@@ -30,6 +30,16 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
+      <strong>📦 Encrypted Export</strong><br/>
+      One zip of every box, built in the browser: each box sealed with its own passkey in the format of <a href="https://hash.shubhattin.in/encrypt">hash.shubhattin.in/encrypt</a>, the raw rows, a README and an offline <code>decrypt.py</code>.
+    </td>
+    <td width="50%" valign="top">
+      <strong>🗝️ Key Files</strong><br/>
+      Download a box's key as a file, your way back in if its passkey is forgotten. It opens the box read-only until a new passkey is set, and the app reminds you when a passkey change makes it stale.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
       <strong>👁️ Copy Without Showing</strong><br/>
       Secret bodies stay out of the DOM until expanded, with one-click copy for full notes or just the value on <code>label: value</code> lines.
     </td>
@@ -72,11 +82,13 @@ flowchart LR
 | **Cipher** | `XChaCha20-Poly1305` (`chacha20poly1305`, NCC Group audited) — 256-bit `BoxDek`, 192-bit random nonce, 128-bit Poly1305 tag |
 | **Padding & AAD** | Length-framed `{ name, text }` padded to 256-byte multiples; AAD binds immutable random `box_uid` & `item_uid` (never mutable DB/auth IDs) |
 | **Browser Hygiene** | Strict CSP (`default-src 'none'`, no inline scripts/styles), `zeroize` on drop, passkey inputs omit `name`, round-trip `*_checked` verify before POST |
+| **Export** | Built in the browser (`GET /api/boxes/{id}/export` only returns ciphertext): per box, a fresh-salt Argon2id key from the box's passkey seals its text in the hash tool's `xchacha20poly1305:` format (fixtures from that tool's own code in `tests/hash_tool.rs`), plus the raw rows and `decrypt.py` (PyNaCl) |
+| **Key files** | The box's random key (`BoxDek`) with its `box_uid` and envelope revision; checked by the items it opens, read-only until a new passkey wraps a fresh key |
 | **Concurrency** | Row-locked (`FOR UPDATE`) Postgres transactions checking item + envelope revisions; atomic passkey rotation (`BoxDek` + all items) |
 
 > [!IMPORTANT]
 > **Security boundaries:**
-> - **No recovery:** Forgotten passkeys cannot be reset.
+> - **No recovery without a key file:** Forgotten passkeys cannot be reset. A key file saved beforehand opens the box; whoever holds one (and can sign in, or has the database or an export) can read that box.
 > - **Passkey strength:** Argon2id slows offline cracking dramatically, not infinitely—new passkeys require 8+ chars (4+ random words recommended).
 > - **Unencrypted metadata:** Box names, item counts, and `created_at` / `updated_at` timestamps are stored in plaintext.
 > - **No DB rollback protection:** Someone with write access to Postgres could replay an older valid ciphertext snapshot of an item or box.

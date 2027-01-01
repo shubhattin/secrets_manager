@@ -5,6 +5,7 @@
 //! when the box is locked, after [`IDLE_MS`] without input, and when the page goes away.
 //! What may change it is decided in [`state`].
 
+pub mod recovery;
 mod state;
 
 use std::cell::{Cell, RefCell};
@@ -21,9 +22,9 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::dom::{self, by_id, closest, document, find, find_all, random, spawn, toast};
 use crate::net::{self, Failure};
 use crate::{kdf, time};
+pub use state::Passkey;
 use state::{
-  Draft, Entry, Key, Opened, Passkey, Secret, SortBy, State, Unanswered, cmp_desc_nulls_last,
-  seal_item,
+  Draft, Entry, Key, Opened, Secret, SortBy, State, Unanswered, cmp_desc_nulls_last, seal_item,
 };
 
 /// Lock after this long without mouse or keyboard input.
@@ -48,6 +49,21 @@ thread_local! {
 
 fn with<T>(action: impl FnOnce(&mut State) -> T) -> T {
   STATE.with_borrow_mut(action)
+}
+
+/// The passkeys that have worked since the last lock, newest first: the export tries
+/// them on every box.
+pub fn keyring() -> Vec<Passkey> {
+  with(|state| state.keyring.clone())
+}
+
+/// A box opened with a key file can't be changed until it has a new passkey.
+fn writable() -> bool {
+  let read_only = with(|state| state.read_only());
+  if read_only {
+    toast("Opened with a key file. Set a new passkey first, from the box menu.");
+  }
+  !read_only
 }
 
 async fn derive(
@@ -157,6 +173,7 @@ pub fn mount() {
     state.key = None;
     state.passkey = None;
     state.unanswered = None;
+    state.key_file_stale = false;
     state.drafts.clear();
     state.open.clear();
     state.sealed = items.unwrap_or_default();
@@ -319,8 +336,12 @@ fn keep_draft(form: &Element) -> Option<()> {
   })
 }
 
-/// Reopen the editors of the drafts that can be read now.
+/// Reopen the editors of the drafts that can be read now. Not in a read-only box: they
+/// wait for a passkey.
 fn restore_drafts() {
+  if with(|state| state.read_only()) {
+    return;
+  }
   let (restored, lost) = with(State::take_drafts);
   for draft in restored {
     if let Some(editor) = editor(&draft.name, &draft.text) {
@@ -409,6 +430,8 @@ pub fn lock_by_hand() {
 fn lock() {
   with(State::lock);
   stop_deriving();
+  crate::export::reset();
+  dom::forget_downloads();
   dom::clear_toast();
   if by_id("box").is_some() {
     dom::set_text(&document(), "#delete-item [data-item-name]", "");
@@ -440,7 +463,11 @@ pub fn touch() {
 /// Unsaved typing comes back when the box is opened again. What is being saved right now
 /// can hold this up, but not for long.
 pub fn lock_if_idle() {
-  let (in_use, last_input) = with(|state| (!state.keyring.is_empty(), state.last_input));
+  let (in_use, last_input) = with(|state| {
+    let in_use = !state.keyring.is_empty() || state.key.is_some();
+    (in_use, state.last_input)
+  });
+  let in_use = in_use || crate::export::holds_secrets();
   let idle = js_sys::Date::now() - last_input;
   if !in_use || idle <= IDLE_MS {
     return;
@@ -583,7 +610,14 @@ fn render_counts() {
     };
     dom::set_text(&panel, "[data-title]", &title);
   }
+  if let Some(page) = by_id("box") {
+    // A new passkey lifts it, and only the counts are drawn again after that.
+    let (read_only, stale) = with(|state| (state.read_only(), state.key_file_stale));
+    let _ = page.toggle_attribute_with_force("data-readonly", read_only);
+    let _ = page.toggle_attribute_with_force("data-stale-key", stale);
+  }
   render_box_info();
+  recovery::render_notice();
   filter_items();
 }
 
@@ -815,6 +849,9 @@ pub fn add_item() {
   let Some(slot) = by_id("new-item") else {
     return;
   };
+  if !writable() {
+    return;
+  }
   if let Some(open) = find(&slot, "[data-editor]") {
     focus_editor(&open, "name");
     return;
@@ -829,6 +866,9 @@ pub fn edit_item(control: &HtmlElement) {
   let Some((_, id)) = row_of(control) else {
     return;
   };
+  if !writable() {
+    return;
+  }
   let editor = with(|state| {
     let entry = state.entry(id)?;
     editor(&entry.name, &entry.text)
@@ -937,6 +977,9 @@ fn plan_save(item: Option<i32>, name: &str, text: &str) -> Option<Result<Save, F
 }
 
 pub fn save_item(form: HtmlFormElement) {
+  if !writable() {
+    return;
+  }
   let (name, text) = (
     Zeroizing::new(field_of(&form, "name").trim().to_owned()),
     field_of(&form, "text"),
@@ -1097,6 +1140,7 @@ async fn replace_all(passkey: &Passkey) -> Result<(), Failure> {
   let stamp = post_until_answered(&format!("/api/boxes/{box_id}/rekey"), &request).await?;
   let new = Key::new(dek, envelope);
   let locked = with(|state| {
+    state.reseal_drafts(box_id, &old, &new, &mut random);
     state.adopt(
       box_id,
       old.envelope(),
@@ -1145,6 +1189,9 @@ pub fn ask_delete_item(control: &HtmlElement) {
   let (Some((_, id)), Some(dialog)) = (row_of(control), dialog("delete-item")) else {
     return;
   };
+  if !writable() {
+    return;
+  }
   let Some(name) = with(|state| state.entry(id).map(|e| e.name.clone())) else {
     return;
   };
@@ -1210,7 +1257,16 @@ async fn delete(box_id: i32, item: &Item, envelope_rev: String) -> Result<(), Fa
 }
 
 /// Delete the unreadable items in a box.
+/// Also in a box opened with a key file: a delete writes nothing with the file's key,
+/// and a new passkey can only be set once every item can be read.
 pub fn delete_damaged(form: HtmlFormElement) {
+  if with(|state| state.key_file_stale) {
+    close_dialog("delete-damaged");
+    toast(
+      "This key file is older than the box's passkey, so what it can't read may be newer, not damaged. Open the box with its passkey or newest key file to delete anything.",
+    );
+    return;
+  }
   let (box_id, epoch) = with(|state| (state.box_id, state.epoch));
   dom::set_busy(&form, true);
   dom::show_error(&form, "");
@@ -1253,7 +1309,11 @@ pub fn ask_rekey() {
   }
   let (is_open, sealed, is_empty) =
     with(|state| (state.key.is_some(), state.sealed.len(), state.is_empty()));
-  if is_empty {
+  if with(|state| state.key_file_stale) {
+    toast(
+      "This key file is older than the box's passkey. Open the box with its passkey or newest key file to change it.",
+    );
+  } else if is_empty {
     // Nothing is encrypted yet: just choose again.
     lock_by_hand();
   } else if !is_open {
@@ -1273,6 +1333,10 @@ pub fn rekey(form: HtmlFormElement) {
     return;
   };
   dom::set_busy(&form, true);
+  let (box_id, old_revision) = with(|state| {
+    let revision = state.key.as_ref().map(Key::envelope_revision);
+    (state.box_id, revision.unwrap_or_default())
+  });
   spawn(async move {
     let turn = turn().await;
     let changed = replace_all(&passkey).await;
@@ -1280,9 +1344,12 @@ pub fn rekey(form: HtmlFormElement) {
     dom::set_busy(&form, false);
     match changed {
       Ok(()) => {
+        recovery::passkey_changed(box_id, &old_revision);
         close_dialog("rekey-box");
         render_counts();
         toast("Passkey changed.");
+        // Typing kept while it was opened with a key file, if any, can go on now.
+        restore_drafts();
       }
       Err(Failure::Unanswered) => dom::show_error(
         &form,

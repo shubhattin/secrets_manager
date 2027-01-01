@@ -1,6 +1,8 @@
 //! Everything that runs in the browser. Built by the root `build.rs`.
 //!
-//! - [`vault`]: the open box: keys, decrypted items, editing, locking, sorting.
+//! - [`vault`]: the open box: keys, decrypted items, editing, locking, sorting, and
+//!   key files ([`vault::recovery`]).
+//! - [`export`]: the zip of every box on `/vault`, made here and sealed per box.
 //! - [`nav`]: moves between boxes without a page load, so that keys stay in
 //!   memory (they are never written to storage, cookies or URLs).
 //! - [`kdf`]: turns a passkey into a key, in a worker.
@@ -14,6 +16,7 @@
 //! text nodes and input values, never as HTML.
 
 mod dom;
+mod export;
 mod kdf;
 mod landing;
 mod nav;
@@ -66,6 +69,7 @@ fn mount() {
     let _ = control.remove_attribute("disabled");
   }
   vault::mount();
+  export::mount();
   landing::mount();
 }
 
@@ -98,6 +102,14 @@ fn on_click(event: MouseEvent) {
     Some("generate") => vault::generate_password(&control),
     Some("delete-item-open") => vault::ask_delete_item(&control),
     Some("rekey-open") => vault::ask_rekey(),
+    Some("key-file-ask") => vault::recovery::ask(),
+    Some("key-file-save") => vault::recovery::save(),
+    Some("key-file-dismiss") => vault::recovery::dismiss(),
+    Some("export-open") => export::open(),
+    Some("export-skip") => export::skip(&control, true),
+    Some("export-include") => export::skip(&control, false),
+    Some("export-retry") => export::retry(&control),
+    Some("export-download") => export::download(),
     Some("close-showcase") => landing::close_showcase(),
     Some("demo-sample") => landing::fill_sample(),
     Some("demo-tamper") => landing::tamper(),
@@ -121,6 +133,7 @@ fn on_submit(event: SubmitEvent) {
     "delete-item" => vault::delete_item(form),
     "delete-damaged" => vault::delete_damaged(form),
     "rekey" => vault::rekey(form),
+    "export-passkey" => export::submit_passkey(form),
     "in-place" => nav::submit(form),
     "theme" => nav::switch_theme(&form, submitter),
     _ => {}
@@ -129,6 +142,11 @@ fn on_submit(event: SubmitEvent) {
 
 fn on_change(event: Event) {
   if let Some(target) = dom::target(&event) {
+    if let Some(input) = target.dyn_ref::<HtmlInputElement>()
+      && input.id() == "key-file-input"
+    {
+      vault::recovery::picked(input);
+    }
     match target.get_attribute("data-sort").as_deref() {
       Some("boxes") => vault::sort_boxes(),
       Some("items") => vault::sort_items(),
