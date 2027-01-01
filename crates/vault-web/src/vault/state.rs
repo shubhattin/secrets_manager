@@ -5,6 +5,7 @@ use std::cmp::Ordering;
 use std::rc::Rc;
 
 use vault_core::api::{Item, ReplaceItem, Sealed};
+use vault_core::crypto::key_file::KeyFile;
 use vault_core::crypto::v2::{self, BoxDek, KeyEnvelope};
 use zeroize::Zeroizing;
 
@@ -91,7 +92,8 @@ pub struct State {
   pub open: Vec<Entry>,
   /// What new items get: the key this box was opened with.
   pub key: Option<Key>,
-  /// The passkey `key` comes from.
+  /// The passkey `key` comes from. `None` with a key from a key file: then the box is
+  /// read-only until it gets a new passkey ([`State::read_only`]).
   pub passkey: Option<Passkey>,
   /// The last few passkeys that have worked since the last lock, newest first, to be
   /// tried on each box.
@@ -146,6 +148,20 @@ pub enum Opened {
   Gone,
   /// The passkey couldn't be tried. A message for the user.
   Failed(String),
+}
+
+/// What came of trying a key file.
+#[derive(Debug, PartialEq, Eq)]
+pub enum KeyFileOpened {
+  Yes,
+  /// It is for another box.
+  OtherBox,
+  /// It is from before the box's passkey was changed.
+  Stale,
+  /// It is for this box and its key, yet opens nothing: edited, or every item damaged.
+  WrongKey,
+  /// Locked, opened otherwise, or on another page since this began.
+  Gone,
 }
 
 /// Sort order for boxes or items.
@@ -227,6 +243,38 @@ impl State {
     self.open_with(&key);
     self.remember(key, passkey);
     Opened::Yes
+  }
+
+  /// Open the box with the key in a key file, unless the box has moved on since
+  /// `epoch`. Nothing confirms that key but the items it opens, so it has to open at
+  /// least one. The box is read-only afterwards, until it has a new passkey.
+  pub fn accept_key_file(&mut self, file: KeyFile, epoch: u32) -> KeyFileOpened {
+    let Some(envelope) = self.envelope.clone() else {
+      return KeyFileOpened::Gone;
+    };
+    if self.epoch != epoch || self.key.is_some() {
+      return KeyFileOpened::Gone;
+    }
+    if file.box_uid != envelope.box_uid() {
+      return KeyFileOpened::OtherBox;
+    }
+    let stale = file.envelope_rev != envelope.envelope_revision();
+    let key = Key::new(file.dek, envelope);
+    if self.open_with(&key) == 0 {
+      return if stale {
+        KeyFileOpened::Stale
+      } else {
+        KeyFileOpened::WrongKey
+      };
+    }
+    self.key = Some(key);
+    KeyFileOpened::Yes
+  }
+
+  /// Opened with a key file, and no new passkey yet: nothing may be written with a key
+  /// that only a file vouches for.
+  pub fn read_only(&self) -> bool {
+    self.key.is_some() && self.passkey.is_none()
   }
 
   pub fn lock(&mut self) {
@@ -554,6 +602,61 @@ mod tests {
     let epoch = state.epoch;
     assert_eq!(state.accept(key, &passkey("p"), epoch), Opened::Yes);
     assert_eq!(state.open.len(), 1);
+  }
+
+  fn key_file(key: &Key) -> KeyFile {
+    KeyFile {
+      box_uid: key.envelope().box_uid().to_owned(),
+      envelope_rev: key.envelope_revision(),
+      dek: key.dek.clone(),
+    }
+  }
+
+  #[test]
+  fn a_key_file_opens_its_box_read_only_until_a_new_passkey() {
+    let (key, new) = (new_key(1), new_key(2));
+    let mut state = locked(key.envelope(), &[(1, &key), (2, &key)]);
+    assert_eq!(state.accept_key_file(key_file(&key), 0), KeyFileOpened::Yes);
+    assert_eq!(state.open.len(), 2);
+    assert!(state.read_only() && state.keyring.is_empty());
+
+    state.adopt(
+      1,
+      key.envelope(),
+      new.clone(),
+      &passkey("new"),
+      &replaced(&new, &[1, 2]),
+      5,
+    );
+    assert!(!state.read_only());
+    assert!(state.key == Some(new));
+    assert_eq!(state.keyring.len(), 1);
+  }
+
+  #[test]
+  fn a_key_file_for_another_box_or_key_opens_nothing() {
+    let key = new_key(1);
+    let mut state = locked(key.envelope(), &[(1, &key)]);
+    let other_box = new_key_of(&v2::uid([9; 16]), 1);
+    assert_eq!(
+      state.accept_key_file(key_file(&other_box), 0),
+      KeyFileOpened::OtherBox
+    );
+    // From before a passkey change: same box, older key.
+    let mut before = key_file(&new_key(7));
+    before.envelope_rev = "older".to_owned();
+    assert_eq!(state.accept_key_file(before, 0), KeyFileOpened::Stale);
+    // Right box and revision, but a key that opens nothing.
+    let mut edited = key_file(&key);
+    edited.dek = BoxDek::new([8; 32]);
+    assert_eq!(state.accept_key_file(edited, 0), KeyFileOpened::WrongKey);
+    assert!(state.key.is_none() && state.open.is_empty() && state.sealed.len() == 1);
+
+    state.lock();
+    assert_eq!(
+      state.accept_key_file(key_file(&key), 0),
+      KeyFileOpened::Gone
+    );
   }
 
   #[test]

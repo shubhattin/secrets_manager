@@ -9,6 +9,37 @@ pub fn clean_box_name(raw: &str) -> Option<String> {
   (!name.is_empty() && name.chars().count() <= BOX_NAME_MAX).then_some(name)
 }
 
+/// A box name as part of a file name, on any system: without path separators,
+/// characters Windows refuses, control characters, or names Windows reserves. Never
+/// empty: `fallback` stands in for a name with nothing usable left.
+pub fn file_name_part(name: &str, fallback: &str) -> String {
+  let cleaned: String = name
+    .chars()
+    .map(|c| match c {
+      '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '-',
+      c if c.is_control() => ' ',
+      c => c,
+    })
+    .collect();
+  let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+  let cleaned = cleaned.trim_matches(['.', ' ', '-']);
+  let cleaned: String = cleaned.chars().take(BOX_NAME_MAX).collect();
+  let stem = cleaned
+    .split('.')
+    .next()
+    .unwrap_or_default()
+    .to_ascii_uppercase();
+  let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+    || (stem.len() == 4
+      && (stem.starts_with("COM") || stem.starts_with("LPT"))
+      && stem.as_bytes()[3].is_ascii_digit());
+  match cleaned.trim_end_matches(['.', ' ']) {
+    "" => fallback.to_owned(),
+    name if reserved => format!("{name}_"),
+    name => name.to_owned(),
+  }
+}
+
 /// Split a `label: value` line, so that copying can take just the value. The label
 /// keeps its separator and the space after it. URLs, times and long sentences are
 /// not labels.
@@ -167,6 +198,25 @@ mod tests {
     assert_eq!(clean_box_name(" \n "), None);
     assert_eq!(clean_box_name(&"क".repeat(60)), Some("क".repeat(60)));
     assert_eq!(clean_box_name(&"क".repeat(61)), None);
+  }
+
+  #[test]
+  fn file_names() {
+    assert_eq!(
+      file_name_part("Bank / cards: 2024?", "box-1"),
+      "Bank - cards- 2024"
+    );
+    assert_eq!(file_name_part("  ..hidden.. ", "box-1"), "hidden");
+    assert_eq!(file_name_part("a\nb\tc", "box-1"), "a b c");
+    assert_eq!(file_name_part("पासवर्ड", "box-1"), "पासवर्ड");
+    assert_eq!(file_name_part("...", "box-7"), "box-7");
+    assert_eq!(file_name_part("con", "box-1"), "con_");
+    assert_eq!(file_name_part("LPT1.txt", "box-1"), "LPT1.txt_");
+    assert_eq!(file_name_part("Console", "box-1"), "Console");
+    assert_eq!(
+      file_name_part(&"x".repeat(80), "b").chars().count(),
+      BOX_NAME_MAX
+    );
   }
 
   #[test]

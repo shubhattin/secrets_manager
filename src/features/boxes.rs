@@ -6,6 +6,8 @@
 //! JSON ([`vault_core::api`]), called by `crates/vault-web`:
 //! - `POST /api/boxes/{box_id}/items`, `…/items/{item_id}`, `…/items/{item_id}/delete`
 //! - `POST /api/boxes/{box_id}/rekey`
+//! - `GET /api/boxes/{box_id}/export`: a box exactly as stored, for the export that the
+//!   browser makes (the zip is built there, because only there can boxes be opened)
 //!
 //! Every query is limited to the signed-in user's boxes. Every write to an item locks
 //! its box first, and then does what [`rules`] says.
@@ -34,7 +36,8 @@ use topcoat::{
   },
 };
 use vault_core::api::{
-  AddItem, BoxStamp, DeleteItem, EditItem, Item, Refusal, Rekey, ReplaceItem, Reply, Sealed,
+  AddItem, BoxStamp, DeleteItem, EditItem, ExportedBox, Item, Refusal, Rekey, ReplaceItem, Reply,
+  Sealed,
 };
 use vault_core::text::clean_box_name;
 
@@ -174,6 +177,40 @@ pub async fn contents(cx: &Cx, user_id: &str, box_id: i32) -> Result<Option<BoxC
     updated_at: ts_ms(row.updated_at),
     items: items.into_iter().map(item_of).collect(),
   }))
+}
+
+/// A box exactly as stored, envelope and items read at the same moment.
+pub async fn export(db: &DbPool, user_id: &str, box_id: i32) -> Reply<ExportedBox> {
+  let txn = db
+    .begin_with_config(
+      Some(IsolationLevel::RepeatableRead),
+      Some(AccessMode::ReadOnly),
+    )
+    .await
+    .map_err(unavailable("begin"))?;
+  let row = owned(user_id, box_id).one(&txn).await;
+  let row = row.map_err(unavailable("load box"))?;
+  let row = row.ok_or(Refusal::NoSuchBox)?;
+  let items = items::Entity::find()
+    .filter(items::Column::CategoryId.eq(box_id))
+    .order_by_asc(items::Column::Id)
+    .all(&txn)
+    .await
+    .map_err(unavailable("load items"))?;
+  Ok(ExportedBox {
+    id: row.id,
+    name: row.description,
+    key_envelope: row.key_envelope,
+    created_at: ts_ms(row.created_at),
+    updated_at: ts_ms(row.updated_at),
+    items: items.into_iter().map(item_of).collect(),
+  })
+}
+
+#[route(GET "/api/boxes/{box_id}/export")]
+pub async fn export_box(cx: &Cx) -> Result<Json<Reply<ExportedBox>>> {
+  let user = require_user(cx).await?;
+  Ok(Json(export(db(cx), &user.id, *box_id(cx)?).await))
 }
 
 /// The box, if it is this user's.

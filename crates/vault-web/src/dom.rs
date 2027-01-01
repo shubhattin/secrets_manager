@@ -6,9 +6,11 @@ use std::cell::Cell;
 use wasm_bindgen::convert::FromWasmAbi;
 use wasm_bindgen::prelude::*;
 use web_sys::{
-  Document, Element, Event, EventTarget, HtmlDialogElement, HtmlElement, HtmlFormElement,
-  HtmlInputElement, HtmlSelectElement, HtmlTemplateElement, HtmlTextAreaElement, Window,
+  Blob, BlobPropertyBag, Document, Element, Event, EventTarget, File, HtmlAnchorElement,
+  HtmlDialogElement, HtmlElement, HtmlFormElement, HtmlInputElement, HtmlSelectElement,
+  HtmlTemplateElement, HtmlTextAreaElement, Url, Window,
 };
+use zeroize::Zeroizing;
 
 pub fn window() -> Window {
   web_sys::window().expect("runs in a window")
@@ -221,6 +223,59 @@ pub fn random<const N: usize>() -> [u8; N] {
     .and_then(|crypto| crypto.get_random_values_with_u8_array(&mut bytes))
     .expect("crypto.getRandomValues");
   bytes
+}
+
+/// Hand `bytes` to the browser as a download called `name`. False if it refused.
+pub fn save_file(name: &str, bytes: &[u8], mime: &str) -> bool {
+  let saved = || -> Option<()> {
+    let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(bytes));
+    let options = BlobPropertyBag::new();
+    options.set_type(mime);
+    let blob = Blob::new_with_u8_array_sequence_and_options(&parts, &options).ok()?;
+    let url = Url::create_object_url_with_blob(&blob).ok()?;
+    let link: HtmlAnchorElement = document().create_element("a").ok()?.dyn_into().ok()?;
+    link.set_href(&url);
+    link.set_download(name);
+    link.set_hidden(true);
+    document().body()?.append_child(&link).ok()?;
+    // Clicked once the handler that called this has returned: the click bubbles up to
+    // the document's own listener, which mustn't run inside itself.
+    spawn(async move {
+      link.click();
+      link.remove();
+      // Some browsers read the file only after the click has been handled.
+      sleep(30_000).await;
+      let _ = Url::revoke_object_url(&url);
+    });
+    Some(())
+  };
+  saved().is_some()
+}
+
+/// The text of a file the user picked. `None` if it couldn't be read, or isn't UTF-8.
+pub async fn read_text(file: &File) -> Option<Zeroizing<String>> {
+  let text = wasm_bindgen_futures::JsFuture::from(file.text())
+    .await
+    .ok()?;
+  text.as_string().map(Zeroizing::new)
+}
+
+/// A list of strings in `localStorage`; empty if there is none, or no storage at all.
+/// Never for anything secret.
+pub fn stored_list(key: &str) -> Vec<String> {
+  let storage = window().local_storage().ok().flatten();
+  let json = storage.and_then(|s| s.get_item(key).ok().flatten());
+  json
+    .and_then(|json| serde_json::from_str(&json).ok())
+    .unwrap_or_default()
+}
+
+pub fn store_list(key: &str, list: &[String]) {
+  if let Some(storage) = window().local_storage().ok().flatten()
+    && let Ok(json) = serde_json::to_string(list)
+  {
+    let _ = storage.set_item(key, &json);
+  }
 }
 
 pub fn confirm(question: &str) -> bool {

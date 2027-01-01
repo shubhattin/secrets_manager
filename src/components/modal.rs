@@ -22,11 +22,15 @@ pub async fn modal(
   cx: &Cx,
   id: &str,
   title: &str,
+  /// Room for a list, such as the export's boxes.
+  #[default]
+  wide: bool,
   #[default] child: Child<'_>,
 ) -> Result<impl View> {
   let title_id = format!("{id}-title");
+  let class = if wide { "modal modal-wide" } else { "modal" };
   Ok(view! {
-    <dialog id=(id) class="modal" aria-labelledby=(&title_id) closedby="any">
+    <dialog id=(id) class=(class) aria-labelledby=(&title_id) closedby="any">
         <div class="flex items-start justify-between gap-4">
             <h2 id=(&title_id) class="font-display text-xl">(title)</h2>
             <button

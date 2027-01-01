@@ -91,6 +91,22 @@ pub struct ReplaceItem {
   pub sealed: Sealed,
 }
 
+/// `GET /api/boxes/{box}/export`: a box exactly as stored, for an export that the
+/// browser makes. Its envelope and items are read at the same moment.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportedBox {
+  pub id: i32,
+  /// In plain text, as everywhere.
+  pub name: String,
+  /// `None` in an empty box.
+  pub key_envelope: Option<String>,
+  /// UTC milliseconds since the Unix epoch, `None` if not recorded.
+  pub created_at: Option<i64>,
+  pub updated_at: Option<i64>,
+  /// Oldest first.
+  pub items: Vec<Item>,
+}
+
 /// Answer to a box-level write (delete, rekey): the box's new `updated_at` timestamp
 /// in UTC milliseconds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

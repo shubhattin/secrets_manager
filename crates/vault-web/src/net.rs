@@ -58,6 +58,32 @@ pub async fn post<T: DeserializeOwned>(url: &str, body: &impl Serialize) -> Resu
   outcome(status, &body)
 }
 
+/// `GET` JSON from an `/api/boxes/*` endpoint that only reads. The error is a message
+/// for the user.
+pub async fn get<T: DeserializeOwned>(url: &str) -> Result<T, String> {
+  let offline = "Couldn't reach the server. Check your connection and try again.";
+  let answer = async {
+    let controller = AbortController::new()?;
+    let init = RequestInit::new();
+    init.set_signal(Some(&controller.signal()));
+    let request = Request::new_with_str_and_init(url, &init)?;
+    let _timer = Timer::after(timeout_ms(0), move || controller.abort());
+    let response = fetch(&request).await?;
+    Ok::<_, JsValue>((response.status(), text(&response).await?))
+  };
+  let (status, body) = answer.await.map_err(|_| offline.to_owned())?;
+  match status {
+    200 => match serde_json::from_str::<Reply<T>>(&body) {
+      Ok(Ok(value)) => Ok(value),
+      Ok(Err(Refusal::NoSuchBox)) => Err("This box no longer exists.".to_owned()),
+      Ok(Err(_)) => Err("The database didn't answer. Try again.".to_owned()),
+      Err(_) => Err(offline.to_owned()),
+    },
+    401 => Err("You've been signed out. Sign in again in another tab, then retry here.".to_owned()),
+    _ => Err(offline.to_owned()),
+  }
+}
+
 /// Send `json`; returns the status and the whole body of the answer.
 async fn exchange(url: &str, json: &str) -> Result<(u16, String), JsValue> {
   let controller = AbortController::new()?;
