@@ -1,59 +1,105 @@
+<div align="center">
+
+<img src="public/favicon.svg" width="68" height="68" alt="Secrets vault door icon" />
+
 # Secrets
 
-Zero-knowledge deposit boxes for passwords, PINs, and notes — encrypted in the browser with Rust & WebAssembly.
+**Zero-knowledge deposit boxes for passwords, PINs, and private notes — encrypted entirely in your browser with Rust & WebAssembly.**
 
-**Live:** [secrets.shubhattin.in](https://secrets.shubhattin.in)
+[![Live App](https://img.shields.io/badge/Live-secrets.shubhattin.in-f97316?style=for-the-badge&logo=vercel&logoColor=white)](https://secrets.shubhattin.in)
+[![CI](https://img.shields.io/github/actions/workflow/status/shubhattin/secrets_manager/checks.yml?branch=main&style=for-the-badge&label=Checks)](https://github.com/shubhattin/secrets_manager/actions)
+[![Rust + WASM](https://img.shields.io/badge/Rust-WebAssembly-000000?style=for-the-badge&logo=rust&logoColor=white)](#architecture)
+[![Crypto](https://img.shields.io/badge/Argon2id-XChaCha20--Poly1305-10b981?style=for-the-badge&logo=letsencrypt&logoColor=white)](#cryptography)
+
+</div>
+
+---
 
 ## Highlights
 
-- **Per-box passkeys:** Each box unlocks with its own passkey. Reusing one across boxes auto-unlocks them as you navigate (RAM-only keyring, max 3).
-- **Zero-knowledge:** Passkeys and plaintext never leave browser memory; the server only stores ciphertext.
-- **Auto-lock & drafts:** Locks after 5 min idle or on tab close; unsaved edits stay encrypted in memory until reopened.
-- **Copy without showing:** Secret bodies stay out of the DOM until expanded, with one-click copy for full notes or `label: value` lines.
-- **Timestamps, sorting & details:** Relative ages (`3m ago`, `2h 15m ago`), exact local timestamps on hover/popover, box & item info popovers, and sorting by name, updated, or created date.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>🔐 Per-Box Passkeys &amp; Keyring</strong><br/>
+      Each box unlocks with its own passkey. Reusing one across boxes auto-unlocks them as you navigate via a RAM-only keyring (up to 3 recent passkeys).
+    </td>
+    <td width="50%" valign="top">
+      <strong>⏱️ Auto-Lock &amp; Sealed Drafts</strong><br/>
+      Locks automatically after 5 minutes idle or when leaving the tab. Unsaved edits stay encrypted in memory until reopened.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>👁️ Copy Without Showing</strong><br/>
+      Secret bodies stay out of the DOM until expanded, with one-click copy for full notes or just the value on <code>label: value</code> lines.
+    </td>
+    <td width="50%" valign="top">
+      <strong>📅 Timestamps, Sorting &amp; Info</strong><br/>
+      Relative ages (<code>3m ago</code>, <code>2h 15m ago</code>), full local timestamps on hover/popover, box &amp; item info panels, and sorting by name, updated, or created date.
+    </td>
+  </tr>
+</table>
 
-## Cryptography & Security
+---
 
-```text
-passkey + 16B salt ──Argon2id (32 MiB, t=3, p=1)──▶ KEK (32B)
-                                                       │ wraps (XChaCha20-Poly1305)
-                                                       ▼
-                                                Box DEK (32B random)
-                                                       │ seals (XChaCha20-Poly1305)
-                                                       ▼
-                                    256B-padded { name, text } + 24B nonce + 16B tag
+## Cryptography
+
+Every secret is sealed in the browser before leaving the tab. The server and database never see passkeys or plaintext.
+
+```mermaid
+flowchart LR
+    subgraph Browser["Browser (RAM only — zero-knowledge boundary)"]
+        direction LR
+        P["Passkey<br/>(exact UTF-8)"] --> W["Ephemeral WASM Worker<br/>Argon2id · 32 MiB · t=3 · p=1<br/>+ 16B per-box salt"]
+        W -- "32B KEK<br/>(worker terminates → RAM freed)" --> D["Box DEK<br/>(random 256-bit)"]
+        D -- "XChaCha20-Poly1305<br/>24B nonce · 16B tag · 256B pad" --> I["Sealed Item<br/>AAD: box_uid + item_uid"]
+    end
+
+    subgraph Server["Server + Neon Postgres (ciphertext only)"]
+        direction LR
+        E["categories.key_envelope<br/>(salt, KDF params, box_uid, wrapped DEK)"]
+        R["items.payload<br/>(base64 nonce ‖ ct ‖ tag)"]
+    end
+
+    D -. "wrapped DEK" .-> E
+    I -. "sealed payload" .-> R
 ```
 
-| Layer | Implementation |
+| Layer | Design |
 |---|---|
-| **KDF** | `Argon2id` (RFC 9106, `32 MiB`, 3 passes, 16B per-box salt), exact UTF-8 passkey |
-| **Worker** | Ephemeral WASM Web Worker (`+simd128` + non-SIMD fallback); terminates after derivation to reclaim 32 MiB RAM |
-| **AEAD** | `XChaCha20-Poly1305` (256-bit `BoxDek`, 192-bit random nonce, 128-bit Poly1305 tag) |
-| **Padding & AAD** | Length-framed `{ name, text }` padded to 256B multiples; AAD bound to immutable random `box_uid` & `item_uid` |
-| **Browser hygiene** | Strict CSP (`default-src 'none'`, no inline scripts/styles), `zeroize` on drop, passkey inputs without `name`, round-trip verify before POST |
-| **Concurrency** | Row-locked (`FOR UPDATE`) Postgres writes checking item + envelope revisions; atomic passkey rotation (`BoxDek` + all items) |
+| **KDF** | `Argon2id` (RFC 9106, `32 MiB`, 3 passes, `p=1`, 16B random per-box salt), exact UTF-8 passkey without trimming or normalization |
+| **Worker** | Ephemeral WASM module Worker (`+simd128` with automatic non-SIMD fallback for older Safari); terminates right after derivation to return 32 MiB RAM |
+| **Cipher** | `XChaCha20-Poly1305` (`chacha20poly1305`, NCC Group audited) — 256-bit `BoxDek`, 192-bit random nonce, 128-bit Poly1305 tag |
+| **Padding & AAD** | Length-framed `{ name, text }` padded to 256-byte multiples; AAD binds immutable random `box_uid` & `item_uid` (never mutable DB/auth IDs) |
+| **Browser Hygiene** | Strict CSP (`default-src 'none'`, no inline scripts/styles), `zeroize` on drop, passkey inputs omit `name`, round-trip `*_checked` verify before POST |
+| **Concurrency** | Row-locked (`FOR UPDATE`) Postgres transactions checking item + envelope revisions; atomic passkey rotation (`BoxDek` + all items) |
 
-### Boundaries
+> [!IMPORTANT]
+> **Security boundaries:**
+> - **No recovery:** Forgotten passkeys cannot be reset.
+> - **Passkey strength:** Argon2id slows offline cracking dramatically, not infinitely—new passkeys require 8+ chars (4+ random words recommended).
+> - **Unencrypted metadata:** Box names, item counts, and `created_at` / `updated_at` timestamps are stored in plaintext.
+> - **No DB rollback protection:** Someone with write access to Postgres could replay an older valid ciphertext snapshot of an item or box.
 
-- **No recovery:** Forgotten passkeys permanently lock the box.
-- **Passkey strength:** Argon2id slows offline guessing heavily, but short/common passkeys can still fall (min 8 chars; 4+ random words recommended).
-- **Plaintext metadata:** Box names, item counts, and `created_at` / `updated_at` timestamps are unencrypted.
-- **DB rollback:** A compromised DB could replay an older valid ciphertext snapshot of an item or box.
+---
 
-## Stack & Layout
+## Architecture
 
-Pure Rust end-to-end (no JS/TS source files): **Topcoat** (SSR) + **SeaORM** (Neon Postgres) + **Rust/WASM** client + shared Better Auth (`my_auth`), deployed on **Vercel**.
+Pure Rust end-to-end (zero JS/TS source files): **[Topcoat](https://github.com/tokio-rs/topcoat)** SSR · **[SeaORM](https://www.sea-ql.org/SeaORM/)** on **[Neon](https://neon.tech/)** Postgres · **Rust/WASM** client · Shared Better Auth (`my_auth`) · **Vercel** serverless runtime.
 
-| Path | Role |
+| Path | Responsibility |
 |---|---|
-| `src/` | Topcoat routes, SSR views, `/api/*` handlers, SeaORM entities, CSP |
-| `crates/vault-core` | `Argon2id` + `XChaCha20-Poly1305` format (libsodium-verified in `tests/v2.rs`), wire types, text helpers |
+| `src/` | Topcoat module router, SSR views, `/api/*` handlers, SeaORM entities, CSP middleware |
+| `crates/vault-core` | `Argon2id` + `XChaCha20-Poly1305` crypto (libsodium-verified in `tests/v2.rs`), wire types, text/duration helpers |
 | `crates/vault-kdf` | Standalone WASM KDF module for the ephemeral Worker (SIMD + non-SIMD builds) |
-| `crates/vault-web` | Browser WASM UI, vault state machine, in-place nav, landing workbench |
-| `migration/` | Idempotent SeaORM migrations (`down` and `fresh` refuse to run) |
-| `tools/asset-bundle` | Packs hashed CSS, fonts, WASM, and Worker scripts into `dist/assets/` |
+| `crates/vault-web` | Browser WASM app: vault state machine, in-place nav, sorting, local timestamps, landing workbench |
+| `migration/` | Idempotent SeaORM migrations (`down` and `fresh` refuse to run to protect secrets) |
+| `tools/asset-bundle` | Bundles hashed CSS, fonts, WASM, and Worker scripts into `dist/assets/` for Vercel |
 
-## Local Development
+---
+
+<details>
+<summary><strong>Local Development &amp; Commands</strong></summary>
 
 ```sh
 cp .env.example .env                     # PG_DATABASE_URL, PUBLIC_BETTER_AUTH_URL
@@ -70,12 +116,17 @@ topcoat fmt --rustfmt                                 # format Rust + view! macr
 ./build.sh                                            # release binary + dist/assets (Vercel build)
 ```
 
-## Production Deploy (Vercel)
+</details>
 
-1. Back up DB: `pg_dump "$PG_DATABASE_URL1" > backup.sql`
-2. Apply migrations: `cargo run -p migration -- -u "$PG_DATABASE_URL1" up`
-3. Set `PG_DATABASE_URL` and `PUBLIC_BETTER_AUTH_URL` in Vercel (`vercel.json` + `build.sh` handle builds) and serve on a trusted `*.shubhattin.in` subdomain.
+<details>
+<summary><strong>Deploying to Vercel</strong></summary>
 
-## Previous Version
+1. **Back up first:** `pg_dump "$PG_DATABASE_URL1" > backup.sql`
+2. **Apply migrations:** `cargo run -p migration -- -u "$PG_DATABASE_URL1" up`
+3. **Configure Vercel:** Set `PG_DATABASE_URL` and `PUBLIC_BETTER_AUTH_URL` (`vercel.json` + `build.sh` handle the rest) and serve from a trusted `*.shubhattin.in` subdomain.
 
-- SvelteKit + Skeleton UI + tRPC + Drizzle: [`dcc06a0`](https://github.com/shubhattin/secrets_manager/tree/dcc06a0a39b06ceb10d225497337ffd31f41a120)
+</details>
+
+---
+
+<sub>Earlier SvelteKit + Skeleton UI + tRPC + Drizzle version: <a href="https://github.com/shubhattin/secrets_manager/tree/dcc06a0a39b06ceb10d225497337ffd31f41a120"><code>dcc06a0</code></a></sub>
