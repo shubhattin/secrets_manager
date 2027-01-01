@@ -39,8 +39,11 @@ vercel_runtime = "2"
 
 [build-dependencies]
 topcoat = { version = "0.12.1", default-features = false, features = ["icon-iconify", "tailwind"] }
-# Must match `wasm-bindgen` in crates/vault-web exactly.
+# Must match `wasm-bindgen` in crates/vault-web and crates/vault-kdf exactly.
 wasm-bindgen-cli-support = "=0.2.132"
+
+[dev-dependencies]
+migration = { path = "migration" }
 
 # Local server: `topcoat dev --bin main` (or `cargo run --bin main` after `topcoat asset bundle`).
 [[bin]]
@@ -53,7 +56,13 @@ name = "vercel"
 path = "api/vercel.rs"
 
 [workspace]
-members = ["crates/vault-core", "crates/vault-web", "migration", "tools/asset-bundle"]
+members = [
+    "crates/vault-core",
+    "crates/vault-kdf",
+    "crates/vault-web",
+    "migration",
+    "tools/asset-bundle",
+]
 resolver = "3"
 
 # Speed up dev compiles while keeping file/line numbers in backtraces.
@@ -63,6 +72,12 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+# Key derivation is slow on purpose; unoptimized it takes seconds per passkey.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
 # Favor fast Vercel deploys (4-core builder) over single-threaded fat LTO.
 [profile.release]
 opt-level = 2
@@ -70,6 +85,7 @@ lto = false
 strip = "symbols"
 
 # crates/vault-web, built by build.rs: small enough to load with the page.
+# crates/vault-kdf too, but for speed: build.rs raises its opt-level.
 [profile.wasm]
 inherits = "release"
 opt-level = "s"

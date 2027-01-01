@@ -11,7 +11,7 @@ use topcoat::{
 };
 
 const CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; \
-  style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; \
+  worker-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; \
   manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
 /// Pathless layer (registered in `app::router`), so it also covers 404s.

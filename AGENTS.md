@@ -6,22 +6,36 @@ projects `rent_record` and `links_tool` use the same stack and layout.
 
 ## Rules that protect existing data
 
-- **The encryption format and the two tables must not change**
-  (`crates/vault-core/src/crypto.rs`, `src/entities`). Existing rows can only be
-  read this way, and nobody can re-encrypt them without their passkeys. A new
-  format has to live next to the old one and be told apart on read.
-- `crates/vault-core/tests/legacy.rs` checks against ciphertext written by the old
-  app's own code. If it fails, the change is wrong, not the fixture.
+- **Neither encryption format may change**, nor the existing columns of the two tables
+  (`crates/vault-core/src/crypto.rs` for v1, `crypto/v2.rs` for v2, `src/entities`).
+  Existing rows can only be read this way, and nobody can re-encrypt them without their
+  passkeys. Another format has to live next to these and be told apart on read.
+- `crates/vault-core/tests/legacy.rs` checks v1 against ciphertext written by the old
+  app's own code, `tests/v2.rs` checks v2 against values computed with libsodium. If one
+  fails, the change is wrong, not the fixture.
 - Passkeys are used exactly as typed: no trimming, no Unicode normalization.
-- The migration is idempotent (`IF NOT EXISTS`); its `down` and `migrate fresh`
+- v2 ciphertexts are bound to random uids stored with them: `box_uid` (in the envelope,
+  kept when the passkey changes) and `item_uid`. **Never bind them to `user_id`, `id` or
+  anything else** a restore or another auth server could change: everything would be lost.
+- A box is v1 or v2 as a whole (`categories.crypto_version`), and never goes back. Its
+  owner's browser converts it (`vault::upgrade`) once every item is open, through
+  `/migrate`: all items in one transaction, or none. Unasked only if one passkey typed
+  for this box opened all of it, otherwise by a button (`State::upgrade`): v1 can't tell
+  a wrong passkey for certain, and the old ciphertext is gone afterwards.
+- A v2 box has a `key_envelope` exactly as long as it has items: the first item brings
+  it, deleting the last one clears it. Costs in an envelope are checked on both sides
+  (`KdfParams::is_acceptable`); raising the default leaves old envelopes readable.
+- Migrations are idempotent (`IF NOT EXISTS`); their `down` and `migrate fresh`
   refuse to run, because they would drop the secrets.
-- Writes to items name the revision they are based on (`Sealed::revision`, the IVs)
-  and are refused when the row has moved on. Changing a passkey replaces all items
-  of a box in one transaction, or none. Adding an item names the items the tab
-  knows, so a tab from before a passkey change can't add one under the old passkey.
-- Every write locks its box row first (`lock_items`). Sending the same ciphertext
-  again counts as a retry, not as a second write.
-- `encrypt_checked` decrypts what it just encrypted before anything is sent.
+- Writes to items name the revision they are based on (`Sealed::revision`, the IVs or
+  nonce) and are refused when the row has moved on. Changing a passkey replaces the
+  envelope and all items of a box in one transaction, or nothing. Every write to a v2
+  box also names the envelope the tab knows, so a tab from before a passkey change can't
+  add one under the old key (in a v1 box, adding names the items the tab knows).
+- Every write locks its box row first (`lock_items`), then does what
+  `features/boxes/rules.rs` decides. Sending the same ciphertext again counts as a
+  retry, not as a second write.
+- The `*_checked` functions decrypt what they just encrypted before anything is sent.
 
 ## Rules that keep secrets in the browser
 
@@ -33,6 +47,11 @@ projects `rent_record` and `links_tool` use the same stack and layout.
   and only while it is shown. Not into attributes: `vault::filter_items` looks names
   up in `STATE`. `lock` must leave nothing readable behind, dialogs and toast
   included.
+- Whatever waits for a key must not open anything once the box has been locked or left, or
+  has another envelope (`State::moved_on`). A key stays with the envelope it came from
+  (`Key::V2`), and writes name that one. Writes of a tab take turns (`vault::turn`).
+- Only a clear no from this app means "not saved". Errors of a gateway, timeouts and
+  broken answers are `Failure::Unanswered`: the write may have been committed.
 - Locking by itself keeps unsaved typing as encrypted drafts (`Draft`).
 - Every `/api/boxes/*` route calls `require_user` and limits its queries to that
   user's boxes. Topcoat's `OriginPolicy` refuses cross-site posts.
@@ -50,6 +69,12 @@ projects `rent_record` and `links_tool` use the same stack and layout.
   wasm-bindgen as a library, and leaves `vault.js` + `vault_bg.wasm` in `OUT_DIR`,
   served as Topcoat assets. `wasm-bindgen` and `wasm-bindgen-cli-support` must have
   exactly the same version.
+- Argon2id runs in a worker that lives for one derivation (`vault-web/src/kdf.rs`),
+  because WebAssembly memory never shrinks. It is its own file, `crates/vault-kdf`, built
+  twice: `kdf*` with SIMD (into `target/wasm-kdf`) and `kdf_nosimd*` for Safari before
+  16.4. The worker's script `kdf_worker.js`, in `build.rs`, picks one.
+- The rules about what the open box holds (`vault-web/src/vault/state.rs`) touch neither
+  the page nor the network, so they are tested with plain `cargo test`.
 - All markup stays in `src/views`: `vault-web` copies `<template>`s and fills them.
   The two sides meet at ids and `data-*` attributes (`data-act` for clicks,
   `data-submit` for forms), so change them together.
@@ -66,6 +91,7 @@ projects `rent_record` and `links_tool` use the same stack and layout.
 - `src/features/`: server logic and the `/api/*` routes (`auth`, `boxes`,
   `security`, `theme`).
 - `crates/vault-core`: crypto, wire types and text rules, used on both sides.
+- `crates/vault-kdf`: nothing but key derivation, for the worker.
 - `migration/`, `tools/asset-bundle`: as in `rent_record`.
 - In the UI a `categories` row is a "box" and an `items` row an "item".
 

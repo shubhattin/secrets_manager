@@ -1,6 +1,10 @@
-//! The encryption format of the `items` table. **Existing rows depend on every
-//! detail here**; `tests/legacy.rs` checks it against ciphertext written by the
-//! old app.
+//! The two encryption formats. This module is the first one, of boxes with
+//! `crypto_version = 1`; [`v2`] is the one everything new is written in. A box is
+//! converted when it is opened, because only then its passkey is known, so the first
+//! format has to stay readable for good.
+//!
+//! **Existing rows depend on every detail here**; `tests/legacy.rs` checks it against
+//! ciphertext written by the old app.
 //!
 //! - key: `SHA-256(passkey as UTF-8)`, no salt, no trimming or normalization
 //! - cipher: AES-256-CBC with PKCS#7 padding and a random 16-byte IV per text
@@ -9,6 +13,8 @@
 //! CBC has no integrity tag, so a wrong passkey is only noticed when the padding
 //! or the UTF-8 comes out invalid. A wrong passkey passes the padding check about
 //! once in 256 tries; see [`open_pair`] for how callers narrow that down.
+
+pub mod v2;
 
 use std::fmt;
 
@@ -39,7 +45,7 @@ impl fmt::Debug for BoxKey {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DecryptError {
-  /// Not `base64(iv)-base64(ciphertext)`.
+  /// Not in the expected format.
   Malformed,
   /// Well-formed, but this key doesn't open it.
   WrongKey,

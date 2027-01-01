@@ -5,16 +5,21 @@
 //!
 //! JSON ([`vault_core::api`]), called by `crates/vault-web`:
 //! - `POST /api/boxes/{box_id}/items`, `…/items/{item_id}`, `…/items/{item_id}/delete`
-//! - `POST /api/boxes/{box_id}/rekey`
+//! - `POST /api/boxes/{box_id}/migrate`, `/api/boxes/{box_id}/rekey`
 //!
-//! Every query is limited to the signed-in user's boxes. Every write to an item
-//! names the revision it is based on, and is refused if the row has moved on.
+//! Every query is limited to the signed-in user's boxes. Every write to an item locks
+//! its box first, and then does what [`rules`] says.
+
+pub mod rules;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashMap;
 
 use sea_orm::{
-  ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseTransaction, DbErr, EntityTrait,
-  PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Select, TransactionTrait,
+  AccessMode, ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseTransaction, DbErr,
+  EntityTrait, IsolationLevel, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Select,
+  TransactionTrait,
 };
 use serde::Deserialize;
 use topcoat::{
@@ -27,13 +32,17 @@ use topcoat::{
     path_param, route,
   },
 };
-use vault_core::api::{AddItem, DeleteItem, EditItem, Item, Refusal, Rekey, Reply, Sealed};
+use vault_core::api::{
+  AddItem, DeleteItem, EditItem, Item, Migrate, Refusal, Rekey, ReplaceItem, Reply, Sealed,
+  SealedV1, SealedV2,
+};
 use vault_core::text::clean_box_name;
 
 use crate::entities::{categories, items};
 use crate::features::auth::require_user;
 use crate::state::AppState;
 use crate::utils::db::DbPool;
+use rules::{Action, Add, Change, Current, Replace, V2, Why};
 
 path_param!(pub box_id: i32 else not_found);
 path_param!(pub item_id: i32 else not_found);
@@ -45,13 +54,38 @@ fn db(cx: &Cx) -> &DbPool {
   &context::<AppState>(cx).db
 }
 
-fn sealed(row: items::Model) -> Item {
-  Item {
-    id: row.id,
-    sealed: Sealed {
+fn item_of(row: items::Model) -> Item {
+  let sealed = match (row.item_uid, row.payload) {
+    (Some(item_uid), Some(payload)) if row.crypto_version == V2 => {
+      Sealed::V2(SealedV2 { item_uid, payload })
+    }
+    _ => Sealed::V1(SealedV1 {
       description_encrypted: row.description_encrypted,
       text_encrypted: row.text_encrypted,
-    },
+    }),
+  };
+  Item { id: row.id, sealed }
+}
+
+/// The columns that hold an item's contents. The ones its format doesn't use are emptied.
+fn columns_of(sealed: Sealed) -> items::ActiveModel {
+  let (version, old, item_uid, payload) = match sealed {
+    Sealed::V1(old) => (rules::V1, old, None, None),
+    Sealed::V2(new) => {
+      let unused = SealedV1 {
+        description_encrypted: String::new(),
+        text_encrypted: String::new(),
+      };
+      (V2, unused, Some(new.item_uid), Some(new.payload))
+    }
+  };
+  items::ActiveModel {
+    description_encrypted: Set(old.description_encrypted),
+    text_encrypted: Set(old.text_encrypted),
+    crypto_version: Set(version),
+    item_uid: Set(item_uid),
+    payload: Set(payload),
+    ..Default::default()
   }
 }
 
@@ -116,15 +150,39 @@ pub async fn list(cx: &Cx, user_id: &str) -> Result<Vec<BoxSummary>> {
   )
 }
 
-/// The encrypted items of a box, oldest first. The caller has checked who owns it.
-pub async fn items_of(cx: &Cx, box_id: i32) -> Result<Vec<Item>> {
-  let rows = items::Entity::find()
+/// A box as the browser gets it: still encrypted, items oldest first.
+pub struct BoxContents {
+  pub version: i16,
+  pub key_envelope: Option<String>,
+  pub items: Vec<Item>,
+}
+
+/// What's in a box, or `None` if this user has no such box.
+pub async fn contents(cx: &Cx, user_id: &str, box_id: i32) -> Result<Option<BoxContents>> {
+  // Both queries must see the same moment: an envelope doesn't fit the items from
+  // before or after its time.
+  let txn = db(cx)
+    .begin_with_config(
+      Some(IsolationLevel::RepeatableRead),
+      Some(AccessMode::ReadOnly),
+    )
+    .await
+    .map_err(page_error("begin"))?;
+  let row = owned(user_id, box_id).one(&txn).await;
+  let Some(row) = row.map_err(page_error("load box"))? else {
+    return Ok(None);
+  };
+  let items = items::Entity::find()
     .filter(items::Column::CategoryId.eq(box_id))
     .order_by_asc(items::Column::Id)
-    .all(db(cx))
+    .all(&txn)
     .await
     .map_err(page_error("load items"))?;
-  Ok(rows.into_iter().map(sealed).collect())
+  Ok(Some(BoxContents {
+    version: row.crypto_version,
+    key_envelope: row.key_envelope,
+    items: items.into_iter().map(item_of).collect(),
+  }))
 }
 
 /// The box, if it is this user's.
@@ -134,21 +192,46 @@ fn owned(user_id: &str, box_id: i32) -> Select<categories::Entity> {
 
 /// Lock a box and load its items. Writes to a box wait for each other this way,
 /// so its passkey can't change halfway through one.
-async fn lock_items(
-  txn: &DatabaseTransaction,
-  user_id: &str,
-  box_id: i32,
-) -> std::result::Result<Vec<Item>, Refusal> {
+async fn lock_items(txn: &DatabaseTransaction, user_id: &str, box_id: i32) -> Reply<Current> {
   let row = owned(user_id, box_id).lock_exclusive().one(txn).await;
-  if row.map_err(unavailable("lock box"))?.is_none() {
+  let Some(row) = row.map_err(unavailable("lock box"))? else {
     return Err(Refusal::NoSuchBox);
-  }
+  };
   let rows = items::Entity::find()
     .filter(items::Column::CategoryId.eq(box_id))
     .all(txn)
     .await
     .map_err(unavailable("load items"))?;
-  Ok(rows.into_iter().map(sealed).collect())
+  Ok(Current {
+    version: row.crypto_version,
+    key_envelope: row.key_envelope,
+    items: rows.into_iter().map(item_of).collect(),
+  })
+}
+
+/// Give a locked box an envelope, which makes it a v2 box, or take it away.
+async fn set_envelope(
+  txn: &DatabaseTransaction,
+  box_id: i32,
+  envelope: Option<String>,
+) -> Reply<()> {
+  let row = categories::ActiveModel {
+    id: Set(box_id),
+    crypto_version: Set(V2),
+    key_envelope: Set(envelope),
+    ..Default::default()
+  };
+  let written = row.update(txn).await;
+  written.map(|_| ()).map_err(unavailable("write envelope"))
+}
+
+async fn write_item(txn: &DatabaseTransaction, id: i32, sealed: Sealed) -> Reply<()> {
+  let row = items::ActiveModel {
+    id: Set(id),
+    ..columns_of(sealed)
+  };
+  let written = row.update(txn).await;
+  written.map(|_| ()).map_err(unavailable("write item"))
 }
 
 // ---------------------------------------------------------------------------
@@ -169,6 +252,8 @@ pub async fn create(cx: &Cx, Form(form): Form<NameForm>) -> Result<SeeOther> {
   let row = categories::ActiveModel {
     user_id: Set(user.id.clone()),
     description: Set(name),
+    // Its envelope comes with the first item.
+    crypto_version: Set(V2),
     ..Default::default()
   };
   let row = row.insert(db(cx)).await.map_err(page_error("create box"))?;
@@ -245,31 +330,24 @@ pub async fn add_item(cx: &Cx, Json(new): Json<AddItem>) -> Result<Json<Reply<It
   Ok(Json(insert(db(cx), &user.id, id, new).await))
 }
 
-async fn insert(db: &DbPool, user_id: &str, box_id: i32, request: AddItem) -> Reply<Item> {
-  let new = request.sealed;
-  if !new.is_well_formed() {
-    return Err(Refusal::Malformed);
-  }
+pub async fn insert(db: &DbPool, user_id: &str, box_id: i32, request: AddItem) -> Reply<Item> {
+  // Here and below, dropping `txn` on any early return rolls it back.
   let txn = db.begin().await.map_err(unavailable("begin"))?;
   let current = lock_items(&txn, user_id, box_id).await?;
-  // The same ciphertext again is a retry whose first answer got lost.
-  if let Some(item) = current.iter().find(|item| item.sealed == new) {
-    return Ok(item.clone());
-  }
-  let known: HashMap<i32, String> = request.known.into_iter().collect();
-  let up_to_date = |item: &Item| known.get(&item.id) == Some(&item.sealed.revision());
-  if !current.is_empty() && !current.iter().any(up_to_date) {
-    return Err(Refusal::Changed);
+  let (sealed, envelope) = match rules::add(&current, request)? {
+    Add::Present(item) => return Ok(item),
+    Add::Insert { sealed, envelope } => (sealed, envelope),
+  };
+  if envelope.is_some() {
+    set_envelope(&txn, box_id, envelope).await?;
   }
   let row = items::ActiveModel {
     category_id: Set(box_id),
-    description_encrypted: Set(new.description_encrypted),
-    text_encrypted: Set(new.text_encrypted),
-    ..Default::default()
+    ..columns_of(sealed)
   };
   let row = row.insert(&txn).await.map_err(unavailable("add item"))?;
   txn.commit().await.map_err(unavailable("commit"))?;
-  Ok(sealed(row))
+  Ok(item_of(row))
 }
 
 #[route(POST "/api/boxes/{box_id}/items/{item_id}", with(BodyLimit::max(MAX_BODY)))]
@@ -278,11 +356,10 @@ pub async fn edit_item(cx: &Cx, Json(edit): Json<EditItem>) -> Result<Json<Reply
   let change = Change {
     id: *item_id(cx)?,
     base: edit.base,
+    expected_envelope_rev: edit.expected_envelope_rev,
     to: Some(edit.sealed),
   };
-  Ok(Json(
-    apply(db(cx), &user.id, *box_id(cx)?, vec![change], Scope::Some).await,
-  ))
+  Ok(Json(apply(db(cx), &user.id, *box_id(cx)?, change).await))
 }
 
 #[route(POST "/api/boxes/{box_id}/items/{item_id}/delete")]
@@ -291,109 +368,72 @@ pub async fn delete_item(cx: &Cx, Json(request): Json<DeleteItem>) -> Result<Jso
   let change = Change {
     id: *item_id(cx)?,
     base: request.base,
+    expected_envelope_rev: request.expected_envelope_rev,
     to: None,
   };
+  Ok(Json(apply(db(cx), &user.id, *box_id(cx)?, change).await))
+}
+
+/// Edit or delete one item.
+pub async fn apply(db: &DbPool, user_id: &str, box_id: i32, change: Change) -> Reply<()> {
+  let id = change.id;
+  let txn = db.begin().await.map_err(unavailable("begin"))?;
+  let current = lock_items(&txn, user_id, box_id).await?;
+  match rules::change(&current, change)? {
+    Action::Nothing => return Ok(()),
+    Action::Write(sealed) => write_item(&txn, id, sealed).await?,
+    Action::Delete { clear_envelope } => {
+      let deleted = items::Entity::delete_by_id(id).exec(&txn).await;
+      deleted.map_err(unavailable("delete item"))?;
+      if clear_envelope {
+        set_envelope(&txn, box_id, None).await?;
+      }
+    }
+  }
+  txn.commit().await.map_err(unavailable("commit"))
+}
+
+#[route(POST "/api/boxes/{box_id}/migrate", with(BodyLimit::max(MAX_BODY)))]
+pub async fn migrate(cx: &Cx, Json(request): Json<Migrate>) -> Result<Json<Reply<()>>> {
+  let user = require_user(cx).await?;
+  let id = *box_id(cx)?;
+  let (envelope, items) = (request.key_envelope, request.items);
   Ok(Json(
-    apply(db(cx), &user.id, *box_id(cx)?, vec![change], Scope::Some).await,
+    replace(db(cx), &user.id, id, Why::Migrate, &envelope, items).await,
   ))
 }
 
 #[route(POST "/api/boxes/{box_id}/rekey", with(BodyLimit::max(MAX_BODY)))]
 pub async fn rekey(cx: &Cx, Json(request): Json<Rekey>) -> Result<Json<Reply<()>>> {
   let user = require_user(cx).await?;
-  let changes = request
-    .items
-    .into_iter()
-    .map(|item| Change {
-      id: item.id,
-      base: item.base,
-      to: Some(item.sealed),
-    })
-    .collect();
+  let id = *box_id(cx)?;
+  let why = Why::Rekey {
+    expected_envelope_rev: request.expected_envelope_rev,
+  };
+  let (envelope, items) = (request.key_envelope, request.items);
   Ok(Json(
-    apply(db(cx), &user.id, *box_id(cx)?, changes, Scope::All).await,
+    replace(db(cx), &user.id, id, why, &envelope, items).await,
   ))
 }
 
-/// New contents for an item, or its removal (`to: None`).
-pub struct Change {
-  pub id: i32,
-  /// [`Sealed::revision`] the change is based on.
-  pub base: String,
-  pub to: Option<Sealed>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Scope {
-  /// Any items of the box.
-  Some,
-  /// Exactly the items of the box: one missing would be left with the old passkey.
-  All,
-}
-
-/// Apply `changes` to a box's items: all of them, or none.
-pub async fn apply(
+/// Replace a box's envelope and the contents of every item in it: all, or nothing.
+pub async fn replace(
   db: &DbPool,
   user_id: &str,
   box_id: i32,
-  changes: Vec<Change>,
-  scope: Scope,
+  why: Why,
+  key_envelope: &str,
+  items: Vec<ReplaceItem>,
 ) -> Reply<()> {
-  if !changes
-    .iter()
-    .all(|c| c.to.as_ref().is_none_or(Sealed::is_well_formed))
-  {
-    return Err(Refusal::Malformed);
-  }
-  // Dropping `txn` on any early return rolls it back.
   let txn = db.begin().await.map_err(unavailable("begin"))?;
-  let rows = lock_items(&txn, user_id, box_id).await?;
-  let count = rows.len();
-  // `remove` below also refuses the same item twice.
-  let mut current: HashMap<i32, String> = rows
-    .into_iter()
-    .map(|item| (item.id, item.sealed.revision()))
-    .collect();
-  if scope == Scope::All && changes.len() != count {
-    return Err(Refusal::Changed);
-  }
-  for change in changes {
-    let found = current.remove(&change.id);
-    // Already there: a retry whose first answer got lost.
-    if change.to.is_some() && found == change.to.as_ref().map(Sealed::revision) {
-      continue;
-    }
-    if found.as_ref() != Some(&change.base) {
-      return Err(Refusal::Changed);
-    }
-    let written = match change.to {
-      Some(new) => {
-        let row = items::ActiveModel {
-          id: Set(change.id),
-          description_encrypted: Set(new.description_encrypted),
-          text_encrypted: Set(new.text_encrypted),
-          ..Default::default()
-        };
-        row.update(&txn).await.map(|_| ())
-      }
-      None => items::Entity::delete_by_id(change.id)
-        .exec(&txn)
-        .await
-        .map(|_| ()),
-    };
-    written.map_err(unavailable("write item"))?;
+  let current = lock_items(&txn, user_id, box_id).await?;
+  let envelope = match rules::replace_all(&current, &why, key_envelope, &items)? {
+    Replace::Nothing => return Ok(()),
+    Replace::All { envelope } => envelope,
+  };
+  set_envelope(&txn, box_id, Some(envelope)).await?;
+  for item in items {
+    write_item(&txn, item.id, Sealed::V2(item.sealed)).await?;
   }
   txn.commit().await.map_err(unavailable("commit"))
-}
-
-#[cfg(test)]
-mod tests {
-  use super::*;
-
-  #[test]
-  fn names_are_confirmed_regardless_of_spacing() {
-    assert!(same_name("Work mail", " Work  mail "));
-    assert!(!same_name("work mail", "Work mail"));
-    assert!(!same_name("", "Work mail"));
-  }
 }

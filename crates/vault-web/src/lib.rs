@@ -3,6 +3,7 @@
 //! - [`vault`]: the open box: keys, decrypted items, editing, locking.
 //! - [`nav`]: moves between boxes without a page load, so that keys stay in
 //!   memory (they are never written to storage, cookies or URLs).
+//! - [`kdf`]: turns a passkey into a key, in a worker.
 //! - [`landing`]: the landing page's demo.
 //! - [`net`] / [`dom`]: small wrappers around web-sys.
 //!
@@ -12,6 +13,7 @@
 //! text nodes and input values, never as HTML.
 
 mod dom;
+mod kdf;
 mod landing;
 mod nav;
 mod net;
@@ -94,8 +96,10 @@ fn on_click(event: MouseEvent) {
     Some("generate") => vault::generate_password(&control),
     Some("delete-item-open") => vault::ask_delete_item(&control),
     Some("rekey-open") => vault::ask_rekey(),
+    Some("upgrade") => vault::upgrade_by_hand(&control),
     Some("close-showcase") => landing::close_showcase(),
     Some("demo-sample") => landing::fill_sample(),
+    Some("demo-tamper") => landing::tamper(),
     _ => {}
   }
 }
@@ -110,9 +114,9 @@ fn on_submit(event: SubmitEvent) {
   let submitter = event.submitter();
   event.prevent_default();
   match kind.as_str() {
-    "unlock" => vault::unlock(&form),
-    "unlock-strays" => vault::unlock_strays(&form),
-    "choose-passkey" => vault::choose_passkey(&form),
+    "unlock" => vault::unlock(form),
+    "unlock-strays" => vault::unlock_strays(form),
+    "choose-passkey" => vault::choose_passkey(form),
     "save-item" => vault::save_item(form),
     "delete-item" => vault::delete_item(form),
     "delete-strays" => vault::delete_strays(form),

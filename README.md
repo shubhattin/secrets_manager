@@ -14,16 +14,24 @@ Sign-in goes through the shared auth server (`PUBLIC_BETTER_AUTH_URL`, repo
 
 #### What is and isn't protected
 
-- Item names and contents: AES-256-CBC, key = SHA-256 of the passkey. This is the
-  format of the earlier SvelteKit app, kept so that existing data stays readable.
+- Item names and contents: XChaCha20-Poly1305 with a random key per box. That key is
+  stored only wrapped by one derived from the passkey with Argon2id (32 MiB, 3 passes,
+  a random salt per box). The database can't be used to swap items around or change
+  them unnoticed, and short contents are padded to the same length.
+- What's stored can't prove that it is the latest: whoever can write to the database could
+  put back an older version of an item, or of a whole box, and it would open.
 - Box names are stored as plain text, and the number of items per box is visible.
 - The passkey is never sent or stored. Forgotten means lost. Browsers may still
   offer to remember it like any password; decline if you don't want that.
-- The key is one fast, unsalted hash, so someone holding the database could try
-  very many passkeys per second. Short passkeys don't survive that; several
-  random words do.
-- CBC doesn't detect tampering: whoever can write to the database could damage an
-  item without the passkey (not read it).
+- Argon2id makes guessing passkeys expensive for someone holding the database, not
+  impossible. New passkeys need 8 characters; four or more random words hold up best.
+
+Boxes from before this format (AES-256-CBC, key = one unsalted SHA-256 of the passkey)
+stay readable. The browser converts each one, all items at once, when one passkey typed
+for it opens everything in it. If it took several, or ones kept from other boxes, it asks
+first: the old format can't always tell a wrong passkey. Until a box is converted the old
+limits apply to it: fast guessing, and no protection against tampering. Backups from
+before the conversion keep them for good.
 
 #### Running locally
 
@@ -38,7 +46,7 @@ The auth server must be running (locally on `http://localhost:5199`).
 #### Commands
 
 ```sh
-cargo test --workspace
+cargo test --workspace                   # with TEST_DATABASE_URL (a scratch database) also through Postgres
 cargo clippy --workspace --all-targets
 topcoat fmt --rustfmt                    # formatter (formats view! bodies too)
 ./build.sh                               # what Vercel runs: release binary + dist/assets
@@ -48,8 +56,10 @@ cargo run -p migration -- -u "$PG_DATABASE_URL1" up   # migrate prod
 #### Deploying to Vercel
 
 1. Back up first: `pg_dump "$PG_DATABASE_URL1" > backup.sql` (restore with `psql`).
-2. Run the migration on the production database. On one the SvelteKit app created
-   it changes nothing but records itself in `seaql_migrations`.
+2. Run the migration on the production database **before** deploying: the app needs its
+   columns, and the version before it doesn't mind them. It only adds columns and an
+   index. Going back to an earlier version of the app is not possible once boxes have
+   been converted: it can't read them.
 3. In a Vercel project for this repo set `PG_DATABASE_URL` and
    `PUBLIC_BETTER_AUTH_URL`; `vercel.json` has the rest.
 4. Serve it from a subdomain of `.shubhattin.in`: the session cookie lives there,

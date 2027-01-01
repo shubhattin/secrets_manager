@@ -60,6 +60,11 @@ pub fn follow(link: &HtmlElement) {
   visit(url, true, pause);
 }
 
+/// Fetch the page shown again, because another tab changed what's on it.
+pub fn reload() {
+  visit(CURRENT.with_borrow(Clone::clone), false, 0);
+}
+
 /// Back and forward. Also fires for `#fragment` links, which are left alone.
 pub fn on_popstate() {
   let url = address();

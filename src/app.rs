@@ -67,6 +67,15 @@ const VAULT_WASM: Asset = asset!(
     "{out_dir}/vault_bg.wasm",
     content_type: "application/wasm",
 );
+/// `crates/vault-kdf` and the worker it runs in. The page only names them;
+/// `vault-web` starts one whenever a passkey is turned into a key.
+const KDF_WORKER_JS: Asset = asset!("{out_dir}/kdf_worker.js");
+const KDF_JS: Asset = asset!("{out_dir}/kdf.js");
+const KDF_WASM: Asset = asset!("{out_dir}/kdf_bg.wasm", content_type: "application/wasm");
+/// For browsers without SIMD; the worker picks.
+const KDF_NOSIMD_JS: Asset = asset!("{out_dir}/kdf_nosimd.js");
+const KDF_NOSIMD_WASM: Asset =
+  asset!("{out_dir}/kdf_nosimd_bg.wasm", content_type: "application/wasm");
 
 /// Where the Topcoat asset bundle (CSS, WebAssembly, fonts) lives at runtime.
 pub enum AssetSource {
@@ -150,6 +159,11 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
             topcoat::font::link(font: JETBRAINS_MONO, preload: false)
             <link rel="stylesheet" href=(tailwind::stylesheet!())>
             <meta name="vault-wasm" content=(VAULT_WASM)>
+            <meta name="vault-kdf-worker" content=(KDF_WORKER_JS)>
+            <meta name="vault-kdf-js" content=(KDF_JS)>
+            <meta name="vault-kdf-wasm" content=(KDF_WASM)>
+            <meta name="vault-kdf-js-nosimd" content=(KDF_NOSIMD_JS)>
+            <meta name="vault-kdf-wasm-nosimd" content=(KDF_NOSIMD_WASM)>
             <link
                 rel="preload"
                 href=(VAULT_WASM)

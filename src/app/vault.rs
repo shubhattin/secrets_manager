@@ -12,7 +12,7 @@ use topcoat::{
 };
 
 use crate::features::auth::{User, current_user};
-use crate::features::boxes::{box_id, items_of, list};
+use crate::features::boxes::{box_id, contents, list};
 use crate::views::vault::{box_page, wall_page};
 
 #[query_params]
@@ -49,12 +49,12 @@ pub async fn wall(cx: &Cx) -> Result<impl View> {
 pub async fn open_box(cx: &Cx) -> Result<impl View> {
   let user = user_or_login(cx).await?;
   let id = *box_id(cx)?;
-  let boxes = list(cx, &user.id).await?;
-  // `list` only returns the user's own boxes.
-  if !boxes.iter().any(|b| b.id == id) {
+  let Some(contents) = contents(cx, &user.id, id).await? else {
     return Err(not_found().into());
-  }
-  let items = items_of(cx, id).await?;
+  };
+  let boxes = list(cx, &user.id).await?;
   let error = form_error(cx);
-  Ok(view! { box_page(user: user, boxes: &boxes, id: id, items: &items, error: error) })
+  Ok(view! {
+    box_page(user: user, boxes: &boxes, id: id, contents: &contents, error: error)
+})
 }

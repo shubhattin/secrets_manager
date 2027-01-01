@@ -1,0 +1,14 @@
+[package]
+name = "vault-kdf"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Key derivation for a Web Worker, compiled to its own WebAssembly file by the root build.rs."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+vault-core = { path = "../vault-core" }
+# Must match `wasm-bindgen-cli-support` in the root Cargo.toml exactly.
+wasm-bindgen = "=0.2.132"
