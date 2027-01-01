@@ -555,6 +555,11 @@ fn render_box_info() {
   dom::set_text(&info, "[data-info-kdf]", &kdf_text);
   dom::set_text(&info, "[data-info-created]", &time::describe(created));
   dom::set_text(&info, "[data-info-updated]", &time::describe(updated));
+  dom::set_text(
+    &document(),
+    ".rail-link[aria-current=\"page\"] .rail-count",
+    &total.to_string(),
+  );
 }
 
 /// The parts that depend on how many items there are, and on the passkey.
