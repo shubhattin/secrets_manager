@@ -24,11 +24,9 @@ pub fn file_name_part(name: &str, fallback: &str) -> String {
   let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
   let cleaned = cleaned.trim_matches(['.', ' ', '-']);
   let cleaned: String = cleaned.chars().take(BOX_NAME_MAX).collect();
-  let stem = cleaned
-    .split('.')
-    .next()
-    .unwrap_or_default()
-    .to_ascii_uppercase();
+  // Windows ignores spaces before the dot too: `con .bank` is still `CON`.
+  let stem = cleaned.split('.').next().unwrap_or_default();
+  let stem = stem.trim_end().to_ascii_uppercase();
   let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
     || (stem.len() == 4
       && (stem.starts_with("COM") || stem.starts_with("LPT"))
@@ -214,6 +212,7 @@ mod tests {
     assert_eq!(file_name_part("con", "box-1"), "_con");
     assert_eq!(file_name_part("LPT1.txt", "box-1"), "_LPT1.txt");
     assert_eq!(file_name_part("con.bank", "box-1"), "_con.bank");
+    assert_eq!(file_name_part("con .bank", "box-1"), "_con .bank");
     assert_eq!(file_name_part("Console", "box-1"), "Console");
     assert_eq!(
       file_name_part(&"x".repeat(80), "b").chars().count(),

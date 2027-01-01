@@ -132,12 +132,13 @@ pub fn save() {
     .and_then(|page| page.get_attribute("data-box-name"))
     .unwrap_or_default();
   let origin = dom::window().location().origin().unwrap_or_default();
-  let made = time::local_full(js_sys::Date::now() as i64);
+  let now = js_sys::Date::now() as i64;
+  let made = time::local_full(now);
   let text = file_text(&name, box_id, &made, &origin, &block);
   let file = format!(
     "secrets-key-{}-{}.txt",
     file_name_part(&name, &format!("box-{box_id}")),
-    time::local_date()
+    time::local_date(now)
   );
   close_dialog("key-file");
   if dom::save_file(&file, text.as_bytes(), "text/plain;charset=utf-8") {

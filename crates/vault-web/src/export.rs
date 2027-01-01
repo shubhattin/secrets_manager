@@ -119,15 +119,14 @@ pub fn open() {
     export.started_at = js_sys::Date::now() as i64;
     export.epoch
   });
-  spawn(async move {
-    for id in row_ids() {
-      if stale(epoch) {
-        return;
-      }
+  // All at once, so that one slow box holds up no other. Each can be skipped while
+  // it loads.
+  for id in row_ids() {
+    spawn(async move {
       load(id, epoch).await;
-    }
-    work(epoch).await;
-  });
+      work(epoch).await;
+    });
+  }
 }
 
 async fn load(id: i32, epoch: u32) {
@@ -355,6 +354,8 @@ fn render_footer() {
   let [ready, locked, skipped, empty, missing] = tally;
   let summary = if working && locked > 0 && ready + skipped + empty + missing == 0 {
     "Opening your boxes…".to_owned()
+  } else if ready + skipped + empty == 0 && missing > 0 {
+    "None of your boxes could be read, so there's nothing to export. Try again.".to_owned()
   } else if locked > 0 {
     let (boxes, need) = if locked == 1 {
       ("box", "needs")
@@ -454,14 +455,14 @@ async fn build(epoch: u32) -> Result<(String, Vec<u8>, usize), String> {
   });
 
   let started = with(|export| export.started_at);
-  let (date, label) = (time::local_date(), time::local_full(started));
+  let (date, label) = (time::local_date(started), time::local_full(started));
   let origin = dom::window().location().origin().unwrap_or_default();
   let made = Made {
     at_ms: started,
     date: &date,
     label: &label,
     origin: &origin,
-    dos_time: time::dos_now(),
+    dos_time: time::dos_time(started),
   };
   let slot = DERIVING.with(Clone::clone);
   let total = plan.iter().filter(|(_, open, _)| open.is_some()).count();

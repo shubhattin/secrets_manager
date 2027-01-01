@@ -33,6 +33,8 @@ except ImportError:
 BOX_PREFIX = "xchacha20poly1305:"
 KEY_BEGIN = "-----BEGIN SECRETS BOX KEY-----"
 KEY_END = "-----END SECRETS BOX KEY-----"
+# Names Windows keeps for devices, whatever follows the first dot.
+RESERVED = re.compile(r"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$", re.I)
 
 
 class WrongKey(Exception):
@@ -83,21 +85,34 @@ def open_box_file(text, passkey):
 # raw/vault.json: the app's own format (crates/vault-core/src/crypto/v2.rs) -----
 
 
+class DamagedKey(Exception):
+    pass
+
+
 def box_key_from_passkey(envelope, passkey):
-    salt = base64.b64decode(envelope["salt"])
-    m, t, p = envelope["m"], envelope["t"], envelope["p"]
-    kek = argon2id(passkey, salt, m, t, p)
-    wrapped = base64.b64decode(envelope["wrapped_dek"])
-    aad = frame(
-        b"vault:v2:dek",
-        envelope["box_uid"].encode(),
-        envelope["alg"].encode(),
-        struct.pack(">I", m),
-        struct.pack(">I", t),
-        struct.pack(">I", p),
-        salt,
-    )
-    return aead_open(kek, base64.b64decode(envelope["nonce"]), wrapped, aad)
+    """The box key, or WrongKey; DamagedKey if the envelope itself is broken."""
+    try:
+        salt = base64.b64decode(envelope["salt"])
+        m, t, p = int(envelope["m"]), int(envelope["t"]), int(envelope["p"])
+        wrapped = base64.b64decode(envelope["wrapped_dek"])
+        nonce = base64.b64decode(envelope["nonce"])
+        aad = frame(
+            b"vault:v2:dek",
+            envelope["box_uid"].encode(),
+            envelope["alg"].encode(),
+            struct.pack(">I", m),
+            struct.pack(">I", t),
+            struct.pack(">I", p),
+            salt,
+        )
+        kek = argon2id(passkey, salt, m, t, p)
+    except WrongKey:
+        raise
+    except Exception:
+        raise DamagedKey() from None
+    if len(nonce) != 24:
+        raise DamagedKey()
+    return aead_open(kek, nonce, wrapped, aad)
 
 
 def open_item(item, dek, box_uid):
@@ -116,7 +131,10 @@ def read_key_file(path):
     stored = json.loads(match.group(1))
     if stored.get("kind") != "secrets-box-key" or stored.get("v") != 1:
         raise SystemExit(f"{path} is a key file this script doesn't know.")
-    return stored["box_uid"], base64.b64decode(stored["key"])
+    key = base64.b64decode(stored["key"])
+    if len(key) != 32:
+        raise SystemExit(f"{path} is damaged.")
+    return stored["box_uid"], key
 
 
 def box_text(box, entries, damaged):
@@ -143,41 +161,55 @@ def opens_with(box, box_uid, dek):
 def open_raw(path, key_files):
     with open(path, encoding="utf-8") as f:
         export = json.load(f)
-    keys = dict(read_key_file(k) for k in key_files)
+    keys = [read_key_file(k) for k in key_files]
     worked = []
     results = []
     for box in export["boxes"]:
-        if not box.get("key_envelope") or not box["items"]:
+        if not box.get("items"):
             continue
         try:
-            envelope = json.loads(box["key_envelope"])
-            box_uid = envelope["box_uid"]
-        except (ValueError, KeyError, TypeError):
-            # A damaged envelope: only a key file can open the box, and says its uid.
-            envelope = None
-            box_uid = next(
-                (uid for uid, key in keys.items() if opens_with(box, uid, key)), None
-            )
-        dek = keys.get(box_uid)
-        if dek is not None and not opens_with(box, box_uid, dek):
-            print(f"The key file for {box['name']} is out of date.", file=sys.stderr)
-            dek = None
-        if dek is None and envelope is not None:
-            dek = try_passkeys(box, envelope, worked)
-        if dek is None:
-            print(f"Skipped {box['name']}.", file=sys.stderr)
+            result = open_raw_box(box, keys, worked)
+        except Exception as error:  # One broken box mustn't cost the others.
+            print(f"Skipped {box['name']}: {type(error).__name__}.", file=sys.stderr)
             continue
-        entries, damaged = [], 0
-        for item in box["items"]:
-            try:
-                entries.append(open_item(item, dek, box_uid))
-            except (WrongKey, ValueError, KeyError):
-                damaged += 1
-        if damaged == len(box["items"]):
-            print(f"The key doesn't open {box['name']}.", file=sys.stderr)
-            continue
-        results.append((box["name"], box_text(box, entries, damaged)))
+        if result is not None:
+            results.append(result)
     return results
+
+
+def open_raw_box(box, keys, worked):
+    try:
+        envelope = json.loads(box["key_envelope"])
+        named = envelope["box_uid"]
+    except (ValueError, KeyError, TypeError):
+        # Missing or damaged: only a key file can open the box then.
+        envelope, named = None, None
+    # The key file whose key opens the box: by the uid it names, or any that opens it.
+    found = None
+    for uid, dek in sorted(keys, key=lambda k: k[0] != named):
+        if opens_with(box, uid, dek):
+            found = (uid, dek)
+            break
+    if found is None and any(uid == named for uid, _ in keys):
+        print(f"The key file for {box['name']} is out of date.", file=sys.stderr)
+    if found is None and envelope is not None:
+        dek = try_passkeys(box, envelope, worked)
+        if dek is not None:
+            found = (named, dek)
+    if found is None:
+        print(f"Skipped {box['name']}.", file=sys.stderr)
+        return None
+    box_uid, dek = found
+    entries, damaged = [], 0
+    for item in box["items"]:
+        try:
+            entries.append(open_item(item, dek, box_uid))
+        except (WrongKey, ValueError, KeyError):
+            damaged += 1
+    if damaged == len(box["items"]):
+        print(f"The key doesn't open {box['name']}.", file=sys.stderr)
+        return None
+    return box["name"], box_text(box, entries, damaged)
 
 
 def ask(prompt):
@@ -188,23 +220,47 @@ def ask(prompt):
         return ""
 
 
+def envelope_ok(envelope):
+    """Whether the stored key looks whole, before anyone types a passkey for it."""
+    try:
+        return (
+            len(base64.b64decode(envelope["salt"])) == 16
+            and len(base64.b64decode(envelope["nonce"])) == 24
+            and len(base64.b64decode(envelope["wrapped_dek"])) == 48
+            and int(envelope["p"]) == 1
+            and int(envelope["m"]) >= 8
+            and int(envelope["t"]) >= 1
+            and isinstance(envelope["box_uid"], str)
+            and isinstance(envelope["alg"], str)
+        )
+    except Exception:
+        return False
+
+
 def try_passkeys(box, envelope, worked):
-    for passkey in worked:
-        try:
-            return box_key_from_passkey(envelope, passkey)
-        except WrongKey:
-            pass
-    while True:
-        passkey = ask(f"Passkey for {box['name']} (empty to skip): ")
-        if passkey == "":
-            return None
-        try:
-            dek = box_key_from_passkey(envelope, passkey)
-        except WrongKey:
-            print("That passkey doesn't open it.", file=sys.stderr)
-            continue
-        worked.insert(0, passkey)
-        return dek
+    if not envelope_ok(envelope):
+        print(f"The stored key of {box['name']} is damaged: only its key file can open it.", file=sys.stderr)
+        return None
+    try:
+        for passkey in worked:
+            try:
+                return box_key_from_passkey(envelope, passkey)
+            except WrongKey:
+                pass
+        while True:
+            passkey = ask(f"Passkey for {box['name']} (empty to skip): ")
+            if passkey == "":
+                return None
+            try:
+                dek = box_key_from_passkey(envelope, passkey)
+            except WrongKey:
+                print("That passkey doesn't open it.", file=sys.stderr)
+                continue
+            worked.insert(0, passkey)
+            return dek
+    except DamagedKey:
+        print(f"The stored key of {box['name']} is damaged: only its key file can open it.", file=sys.stderr)
+        return None
 
 
 def open_box_path(path):
@@ -256,8 +312,10 @@ def main():
         taken = set()
         for name, text in results:
             safe = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", name).strip(" .") or "box"
+            if RESERVED.match(safe.split(".")[0].rstrip()):
+                safe = "_" + safe
             target, n = os.path.join(args.out, safe + ".txt"), 2
-            while target.lower() in taken or os.path.exists(target):
+            while target.lower() in taken or os.path.lexists(target):
                 target, n = os.path.join(args.out, f"{safe} ({n}).txt"), n + 1
             taken.add(target.lower())
             fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

@@ -94,6 +94,18 @@ pub struct Export {
   pub started_at: i64,
 }
 
+/// What a box read from the server is to begin with.
+fn state_of(stored: &ExportedBox) -> RowState {
+  match (&stored.key_envelope, stored.items.is_empty()) {
+    (_, true) => RowState::Empty,
+    (Some(_), false) => RowState::Locked,
+    // Items, but nothing to open them with: skipping keeps their raw copy.
+    (None, false) => RowState::Failed(
+      "Its key is missing, so no passkey can open it. Skip it to keep its raw copy.".to_owned(),
+    ),
+  }
+}
+
 impl Export {
   /// Forget everything, keys and passkeys included. `boxes` are the ids and names on
   /// the page.
@@ -138,19 +150,20 @@ impl Export {
   /// passkeys to try on it, from the keyring.
   pub fn loaded(&mut self, id: i32, read: Result<ExportedBox, String>, known: &[Passkey]) {
     let Some(row) = self.row_mut(id) else { return };
+    if matches!(row.state, RowState::Skipped) && row.stored.is_none() {
+      // Skipped while it was on its way: it still goes into the raw copy.
+      row.stored = read.ok();
+      return;
+    }
     if !matches!(row.state, RowState::Loading | RowState::Failed(_)) {
       return;
     }
     row.state = match read {
       Err(message) => RowState::Failed(message),
       Ok(stored) => {
-        let locked = stored.key_envelope.is_some() && !stored.items.is_empty();
+        let state = state_of(&stored);
         row.stored = Some(stored);
-        if locked {
-          RowState::Locked
-        } else {
-          RowState::Empty
-        }
+        state
       }
     };
     if matches!(row.state, RowState::Locked) {
@@ -261,20 +274,19 @@ impl Export {
     let Some(row) = self.row_mut(id) else { return };
     match (&row.state, skip) {
       (RowState::Skipped, false) => {
-        row.state = match &row.stored {
-          None => RowState::Loading,
-          Some(stored) if stored.key_envelope.is_none() || stored.items.is_empty() => {
-            RowState::Empty
-          }
-          Some(_) => RowState::Locked,
-        };
+        row.state = row.stored.as_ref().map_or(RowState::Loading, state_of);
         row.tried.clear();
-        let known = self.passkeys.clone();
-        for passkey in known {
-          self.queue.push_back((id, passkey, false));
+        if matches!(row.state, RowState::Locked) {
+          let known = self.passkeys.clone();
+          for passkey in known {
+            self.queue.push_back((id, passkey, false));
+          }
         }
       }
-      (RowState::Locked | RowState::Failed(_) | RowState::Open { .. }, true) => {
+      (
+        RowState::Loading | RowState::Locked | RowState::Failed(_) | RowState::Open { .. },
+        true,
+      ) => {
         row.state = RowState::Skipped;
         row.refused = false;
       }
@@ -371,6 +383,28 @@ mod tests {
     let attempt = export.next_attempt().unwrap();
     export.refused(&attempt);
     assert!(export.holds_secrets());
+  }
+
+  #[test]
+  fn items_without_a_key_are_not_empty_and_a_loading_box_can_be_skipped() {
+    let mut export = Export::default();
+    export.reset(&boxes(&[1, 2]));
+    let mut keyless = stored(1, 2);
+    keyless.key_envelope = None;
+    export.loaded(1, Ok(keyless), &[]);
+    assert_eq!(export.look(1, None), Some(Look::Failed));
+    export.skip(1, true);
+    assert_eq!(export.look(1, None), Some(Look::Skipped));
+
+    export.skip(2, true);
+    assert_eq!(export.look(2, None), Some(Look::Missing));
+    export.loaded(2, Ok(stored(2, 1)), &[]);
+    assert_eq!(
+      export.look(2, None),
+      Some(Look::Skipped),
+      "arrived after all"
+    );
+    assert!(export.can_save());
   }
 
   #[test]

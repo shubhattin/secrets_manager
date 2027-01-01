@@ -103,6 +103,9 @@ pub struct State {
   /// What the last failed save sent. Sending exactly that again lets the server
   /// recognize a save that did arrive.
   pub unanswered: Option<Unanswered>,
+  /// Opened with a key file from before the box's latest passkey. Items it can't read
+  /// may be newer than it rather than damaged, so none may be deleted.
+  pub key_file_stale: bool,
   pub last_input: f64,
   /// Changes when the box is locked or another one is shown. Whatever waited for a key
   /// meanwhile must not open anything any more.
@@ -242,6 +245,15 @@ impl State {
     if let Some(moved_on) = self.moved_on(key.envelope(), epoch) {
       return moved_on;
     }
+    if self.read_only() {
+      // Opened with a key file meanwhile: start over with the key that the envelope
+      // vouches for, so that nothing opened with the file's key can be written.
+      let items = self.open.drain(..).map(|entry| entry.item);
+      self.sealed.extend(items);
+      self.sealed.sort_by_key(|item| item.id);
+      self.key = None;
+      self.key_file_stale = false;
+    }
     self.open_with(&key);
     self.remember(key, passkey);
     Opened::Yes
@@ -255,10 +267,15 @@ impl State {
       return KeyFileOpened::Gone;
     }
     let Some(envelope) = self.envelope.clone() else {
-      return if self.sealed.is_empty() {
-        KeyFileOpened::Gone
-      } else {
-        KeyFileOpened::NoEnvelope
+      // Only items name the box then: it is this one if they open.
+      let opens = self.sealed.iter().any(|item| {
+        let sealed = &item.sealed;
+        v2::open_item(&sealed.payload, &file.dek, &file.box_uid, &sealed.item_uid).is_ok()
+      });
+      return match (self.sealed.is_empty(), opens) {
+        (true, _) => KeyFileOpened::Gone,
+        (false, true) => KeyFileOpened::NoEnvelope,
+        (false, false) => KeyFileOpened::WrongKey,
       };
     };
     if file.box_uid != envelope.box_uid() {
@@ -274,6 +291,7 @@ impl State {
       };
     }
     self.key = Some(key);
+    self.key_file_stale = stale;
     KeyFileOpened::Yes
   }
 
@@ -289,6 +307,7 @@ impl State {
     self.key = None;
     self.passkey = None;
     self.unanswered = None;
+    self.key_file_stale = false;
     let items = self.open.iter().map(|entry| entry.item.clone());
     self.sealed.extend(items);
     self.sealed.sort_by_key(|item| item.id);
@@ -368,6 +387,7 @@ impl State {
     self.envelope = Some(key.envelope().clone());
     self.box_updated = Some(updated_at);
     self.unanswered = None;
+    self.key_file_stale = false;
     if self.key.take().is_some() {
       self.remember(key, passkey);
     } else {
@@ -698,6 +718,35 @@ mod tests {
       state.accept_key_file(key_file(&key), 0),
       KeyFileOpened::NoEnvelope
     );
+    let mut other = key_file(&new_key(5));
+    other.box_uid = key.envelope().box_uid().to_owned();
+    assert_eq!(state.accept_key_file(other, 0), KeyFileOpened::WrongKey);
+  }
+
+  #[test]
+  fn an_old_key_file_that_still_opens_something_can_delete_nothing() {
+    // One item restored from before a passkey change, two sealed with today's key.
+    let (old, now) = (new_key(1), new_key(2));
+    let mut state = locked(now.envelope(), &[(1, &old), (2, &now), (3, &now)]);
+    assert_eq!(state.accept_key_file(key_file(&old), 0), KeyFileOpened::Yes);
+    assert_eq!((state.open.len(), state.sealed.len()), (1, 2));
+    assert!(state.key_file_stale);
+    state.lock();
+    assert!(!state.key_file_stale);
+  }
+
+  #[test]
+  fn a_passkey_after_a_key_file_starts_over_with_the_envelopes_key() {
+    let (old, now) = (new_key(1), new_key(2));
+    let mut state = locked(now.envelope(), &[(1, &old), (2, &now)]);
+    assert_eq!(state.accept_key_file(key_file(&old), 0), KeyFileOpened::Yes);
+    assert_eq!(state.accept(now.clone(), &passkey("p"), 0), Opened::Yes);
+    assert!(!state.read_only() && !state.key_file_stale);
+    // Only what the envelope's key opens is open, and only with that key.
+    let open: Vec<i32> = state.open.iter().map(|e| e.item.id).collect();
+    assert_eq!(open, [2]);
+    assert!(state.open.iter().all(|e| e.key == now));
+    assert_eq!(state.sealed.len(), 1);
   }
 
   #[test]

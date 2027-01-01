@@ -173,6 +173,7 @@ pub fn mount() {
     state.key = None;
     state.passkey = None;
     state.unanswered = None;
+    state.key_file_stale = false;
     state.drafts.clear();
     state.open.clear();
     state.sealed = items.unwrap_or_default();
@@ -1257,6 +1258,13 @@ async fn delete(box_id: i32, item: &Item, envelope_rev: String) -> Result<(), Fa
 /// Also in a box opened with a key file: a delete writes nothing with the file's key,
 /// and a new passkey can only be set once every item can be read.
 pub fn delete_damaged(form: HtmlFormElement) {
+  if with(|state| state.key_file_stale) {
+    close_dialog("delete-damaged");
+    toast(
+      "This key file is older than the box's passkey, so what it can't read may be newer, not damaged. Open the box with its passkey or newest key file to delete anything.",
+    );
+    return;
+  }
   let (box_id, epoch) = with(|state| (state.box_id, state.epoch));
   dom::set_busy(&form, true);
   dom::show_error(&form, "");

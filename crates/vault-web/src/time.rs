@@ -36,9 +36,9 @@ pub fn local_full(ts_ms: i64) -> String {
     .unwrap_or_else(|| date.to_iso_string().into())
 }
 
-/// Today's local date, `2027-01-01`, for file names.
-pub fn local_date() -> String {
-  let now = Date::new_0();
+/// The local date at `ts_ms`, `2027-01-01`, for file names.
+pub fn local_date(ts_ms: i64) -> String {
+  let now = Date::new(&JsValue::from_f64(ts_ms as f64));
   format!(
     "{:04}-{:02}-{:02}",
     now.get_full_year(),
@@ -47,9 +47,9 @@ pub fn local_date() -> String {
   )
 }
 
-/// The local date and time now, as a zip header wants it.
-pub fn dos_now() -> crate::export::DosTime {
-  let now = Date::new_0();
+/// The local date and time at `ts_ms`, as a zip header wants it.
+pub fn dos_time(ts_ms: i64) -> crate::export::DosTime {
+  let now = Date::new(&JsValue::from_f64(ts_ms as f64));
   crate::export::DosTime::new(
     now.get_full_year(),
     now.get_month() + 1,

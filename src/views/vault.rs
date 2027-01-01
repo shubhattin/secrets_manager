@@ -255,8 +255,8 @@ pub async fn wall_page(
 }
 
 /// Every box, as `crates/vault-web/src/export.rs` works through them: each row's
-/// `data-state` is `loading`, `trying`, `locked`, `ready`, `skipped`, `empty` or
-/// `failed`, and the classes below show what fits.
+/// `data-state` is `loading`, `trying`, `locked`, `ready`, `skipped`, `missing`,
+/// `empty` or `failed`, and the classes below show what fits.
 #[component]
 async fn export_dialog(cx: &Cx, boxes: &[BoxSummary]) -> Result<impl View> {
   Ok(view! {
@@ -331,7 +331,7 @@ async fn export_dialog(cx: &Cx, boxes: &[BoxSummary]) -> Result<impl View> {
                             type="button"
                             data-act="export-retry"
                             class="export-action"
-                            aria-label=(format!("Read {} again", b.name))
+                            aria-label=(format!("Try again: {}", b.name))
                         >
                             "Try again"
                         </button>
@@ -881,7 +881,7 @@ async fn open_panel(cx: &Cx) -> Result<impl View> {
         <div>
             <h2 class="font-display text-xl" data-title=""></h2>
             <p class="mt-1.5 text-sm text-muted-foreground">
-                "The rest of this box opened with the same key, but what's stored for these isn't what was saved. It was damaged or changed outside of this app. A backup of the database, or an export, may still have it."
+                "These don't open with the key this box was opened with. They were damaged or changed outside of this app. A backup of the database, or an export, may still have them."
             </p>
         </div>
         <button

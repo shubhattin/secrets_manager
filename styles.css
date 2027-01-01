@@ -1031,7 +1031,12 @@
       text-muted-foreground transition-colors outline-none hover:bg-foreground/7
       hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50;
   }
-  .export-row:is([data-state='locked'], [data-state='trying'], [data-state='ready'])
+  .export-row:is(
+      [data-state='loading'],
+      [data-state='locked'],
+      [data-state='trying'],
+      [data-state='ready']
+    )
     [data-act='export-skip'],
   .export-row[data-state='failed'] :is([data-act='export-skip'], [data-act='export-retry']),
   .export-row:is([data-state='skipped'], [data-state='missing']) [data-act='export-include'] {
