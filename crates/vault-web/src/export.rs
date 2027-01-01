@@ -3,8 +3,10 @@
 //! the dialog), and saves a zip that [`bundle`] lays out.
 //!
 //! Only ciphertext leaves this tab. Each box's text is sealed with the box's own
-//! passkey, under a fresh salt, in the format of hash.shubhattin.in/encrypt, before it
-//! goes into the zip; the decrypted text lives in memory only while that happens.
+//! passkey, under a fresh salt of its own (so the zip doesn't show which boxes share a
+//! passkey), in the format of hash.shubhattin.in/encrypt, before it goes into the zip;
+//! the decrypted text lives in memory only while that happens. Box names, counts and
+//! dates stay readable, as they are on the server.
 //! Keys and passkeys typed here are forgotten when the dialog closes, when the vault
 //! locks, and once the zip is saved.
 
@@ -46,11 +48,20 @@ fn dialog() -> Option<HtmlDialogElement> {
   by_id("export")?.dyn_into().ok()
 }
 
-fn row_ids() -> Vec<i32> {
-  find_all(&document(), "#export [data-export-box]")
+/// The boxes in the dialog: ids and names.
+fn rows() -> Vec<(i32, String)> {
+  let rows = find_all(&document(), "#export [data-export-box]");
+  rows
     .iter()
-    .filter_map(|row| row.get_attribute("data-export-box")?.parse().ok())
+    .filter_map(|row| {
+      let id = row.get_attribute("data-export-box")?.parse().ok()?;
+      Some((id, row.get_attribute("data-name").unwrap_or_default()))
+    })
     .collect()
+}
+
+fn row_ids() -> Vec<i32> {
+  rows().into_iter().map(|(id, _)| id).collect()
 }
 
 fn row_element(id: i32) -> Option<HtmlElement> {
@@ -85,8 +96,8 @@ pub fn mount() {
 pub fn reset() {
   DERIVING.with(kdf::Slot::stop);
   TRYING.set(0);
-  let ids = row_ids();
-  with(|export| export.reset(&ids));
+  let boxes = rows();
+  with(|export| export.reset(&boxes));
   if let Some(dialog) = dialog() {
     for field in find_all(&dialog, "[data-passkey]") {
       dom::set_value(&field, "");
@@ -104,7 +115,10 @@ pub fn open() {
   let Some(dialog) = dialog() else { return };
   reset();
   let _ = dialog.show_modal();
-  let epoch = with(|export| export.epoch);
+  let epoch = with(|export| {
+    export.started_at = js_sys::Date::now() as i64;
+    export.epoch
+  });
   spawn(async move {
     for id in row_ids() {
       if stale(epoch) {
@@ -181,7 +195,11 @@ fn refused(attempt: Attempt, failure: Option<String>) {
     let _ = form.class_list().remove_1("refused");
     let _ = form.client_width();
     let _ = form.class_list().add_1("refused");
-    if let Some(field) = find(&form, "[data-passkey]") {
+    // Not while another box's passkey is being typed.
+    let elsewhere = document()
+      .active_element()
+      .is_some_and(|active| active.has_attribute("data-passkey") && !form.contains(Some(&active)));
+    if let Some(field) = find(&form, "[data-passkey]").filter(|_| !elsewhere) {
       let _ = field.focus();
     }
   }
@@ -253,6 +271,9 @@ fn render_row(id: i32) {
     let entry = export.row(id)?;
     let note = match &entry.state {
       RowState::Failed(message) => message.clone(),
+      RowState::Skipped if entry.stored.is_none() => {
+        "It couldn't be read, so the zip won't have it at all.".to_owned()
+      }
       _ => String::new(),
     };
     Some((look, note, entry.refused))
@@ -286,6 +307,7 @@ fn render_row(id: i32) {
     Look::Locked => "Needs its passkey",
     Look::Ready => "Ready",
     Look::Skipped => "Raw copy only",
+    Look::Missing => "Not in the export",
   };
   dom::set_text(&row, "[data-status]", status);
   dom::set_text(&row, "[data-note]", &note);
@@ -305,10 +327,11 @@ fn render_footer() {
       .iter()
       .any(|row| matches!(row.state, RowState::Loading));
     let working = export.working || loading;
-    let tally = export.rows.iter().fold([0; 4], |mut tally, row| {
+    let tally = export.rows.iter().fold([0; 5], |mut tally, row| {
       let at = match row.state {
         RowState::Open { .. } => 0,
         RowState::Locked | RowState::Failed(_) | RowState::Loading => 1,
+        RowState::Skipped if row.stored.is_none() => 4,
         RowState::Skipped => 2,
         RowState::Empty => 3,
       };
@@ -321,12 +344,16 @@ fn render_footer() {
     let _ = button.toggle_attribute_with_force("disabled", !can_save);
     let _ = button.set_attribute("aria-busy", if saving { "true" } else { "false" });
   }
+  // The zip is made from the boxes as they were when it began: nothing to change meanwhile.
+  if let Some(list) = find(&dialog, ".export-list") {
+    let _ = list.toggle_attribute_with_force("inert", saving);
+  }
   let _ = dialog.set_attribute("data-ready", if can_save { "true" } else { "false" });
   if saving {
     return;
   }
-  let [ready, locked, skipped, empty] = tally;
-  let summary = if working && locked > 0 && ready + skipped + empty == 0 {
+  let [ready, locked, skipped, empty, missing] = tally;
+  let summary = if working && locked > 0 && ready + skipped + empty + missing == 0 {
     "Opening your boxes…".to_owned()
   } else if locked > 0 {
     let (boxes, need) = if locked == 1 {
@@ -336,7 +363,12 @@ fn render_footer() {
     };
     format!("{locked} {boxes} still {need} a passkey, or can be skipped.")
   } else {
-    let parts = [(ready, "readable"), (skipped, "raw only"), (empty, "empty")];
+    let parts = [
+      (ready, "readable"),
+      (skipped, "raw only"),
+      (empty, "empty"),
+      (missing, "not in the export"),
+    ];
     let parts: Vec<String> = parts
       .iter()
       .filter(|(n, _)| *n > 0)
@@ -377,15 +409,19 @@ pub fn download() {
     if stale(epoch) {
       return;
     }
-    let saved = made.and_then(|(name, bytes)| {
+    let saved = made.and_then(|(name, bytes, missing)| {
       dom::save_file(&name, &bytes, "application/zip")
-        .then_some(name)
+        .then_some((name, missing))
         .ok_or_else(|| "The browser didn't save the file. Try again.".to_owned())
     });
     match saved {
-      Ok(name) => {
+      Ok((name, missing)) => {
         reset();
-        toast(&format!("Saved {name}. Keep it somewhere safe."));
+        toast(&match missing {
+          0 => format!("Saved {name}. Keep it somewhere safe."),
+          1 => format!("Saved {name}, without 1 box that couldn't be read."),
+          n => format!("Saved {name}, without {n} boxes that couldn't be read."),
+        });
       }
       Err(message) => {
         with(|export| export.saving = false);
@@ -397,71 +433,67 @@ pub fn download() {
 }
 
 /// What each box becomes: sealed with a key made from its passkey, raw only, or empty.
-async fn build(epoch: u32) -> Result<(String, Vec<u8>), String> {
-  let plan = with(|export| {
-    let rows = export.rows.iter().filter_map(|row| {
-      let stored = row.stored.clone()?;
+/// Also returns how many boxes are missing altogether.
+async fn build(epoch: u32) -> Result<(String, Vec<u8>, usize), String> {
+  type Plan = (ExportedBox, Option<(v2::BoxDek, Passkey)>, bool);
+  let (plan, missing): (Vec<Plan>, Vec<(i32, String)>) = with(|export| {
+    let mut plan = Vec::new();
+    let mut missing = Vec::new();
+    for row in &export.rows {
+      let Some(stored) = row.stored.clone() else {
+        missing.push((row.id, row.name.clone()));
+        continue;
+      };
       let open = match &row.state {
         RowState::Open { dek, passkey } => Some((dek.clone(), passkey.clone())),
         _ => None,
       };
-      Some((stored, open, matches!(row.state, RowState::Skipped)))
-    });
-    rows.collect::<Vec<_>>()
+      plan.push((stored, open, matches!(row.state, RowState::Skipped)));
+    }
+    (plan, missing)
   });
-  let mut passkeys: Vec<Passkey> = Vec::new();
-  for (_, open, _) in &plan {
-    if let Some((_, passkey)) = open
-      && !passkeys.contains(passkey)
-    {
-      passkeys.push(passkey.clone());
-    }
-  }
 
-  // One key per passkey, each under a salt of its own.
-  let mut keys: Vec<(Passkey, ExportKey)> = Vec::new();
-  let slot = DERIVING.with(Clone::clone);
-  let total = passkeys.len();
-  for (i, passkey) in passkeys.into_iter().enumerate() {
-    progress(&format!("Preparing encryption ({} of {total})…", i + 1));
-    let (params, salt) = (KdfParams::default(), random());
-    let kek = kdf::derive(&slot, &passkey, &salt, params).await?;
-    if stale(epoch) {
-      return Err(String::new());
-    }
-    let key = ExportKey::new(kek, params, salt).ok_or(SEALING_FAILED)?;
-    keys.push((passkey, key));
-  }
-
-  progress("Sealing your boxes…");
-  let now = js_sys::Date::now() as i64;
-  let (date, label) = (time::local_date(), time::local_full(now));
+  let started = with(|export| export.started_at);
+  let (date, label) = (time::local_date(), time::local_full(started));
   let origin = dom::window().location().origin().unwrap_or_default();
   let made = Made {
-    at_ms: now,
+    at_ms: started,
     date: &date,
     label: &label,
     origin: &origin,
     dos_time: time::dos_now(),
   };
+  let slot = DERIVING.with(Clone::clone);
+  let total = plan.iter().filter(|(_, open, _)| open.is_some()).count();
   let mut exported = Vec::with_capacity(plan.len());
+  let mut done = 0;
   for (stored, open, skipped) in plan {
     let outcome = match open {
       Some((dek, passkey)) => {
-        let key = keys
-          .iter()
-          .find(|(known, _)| *known == passkey)
-          .map(|(_, key)| key)
-          .ok_or(SEALING_FAILED)?;
-        seal_box(&stored, &dek, key, &made)?
+        done += 1;
+        progress(&format!("Sealing {done} of {total}…"));
+        // A salt of its own for every box: one shared by two boxes would show that
+        // they share a passkey.
+        let (params, salt) = (KdfParams::default(), random());
+        let kek = kdf::derive(&slot, &passkey, &salt, params).await?;
+        if stale(epoch) {
+          return Err(String::new());
+        }
+        let key = ExportKey::new(kek, params, salt).ok_or(SEALING_FAILED)?;
+        seal_box(&stored, &dek, &key, &made)?
       }
       None if skipped => Outcome::Skipped,
       None => Outcome::Empty,
     };
     exported.push(Exported { stored, outcome });
   }
-  let bytes = bundle::archive(&exported, &made).ok_or("That's too much for one zip file.")?;
-  Ok((format!("{}.zip", bundle::folder(&made)), bytes))
+  let bytes =
+    bundle::archive(&exported, &missing, &made).ok_or("That's too much for one zip file.")?;
+  Ok((
+    format!("{}.zip", bundle::folder(&made)),
+    bytes,
+    missing.len(),
+  ))
 }
 
 /// Open every item of a box and seal them together as one text.

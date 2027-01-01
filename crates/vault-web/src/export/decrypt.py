@@ -129,6 +129,17 @@ def box_text(box, entries, damaged):
     return "\n".join(out) + "\n"
 
 
+def opens_with(box, box_uid, dek):
+    """Whether dek opens at least one item of the box, bound to box_uid."""
+    for item in box["items"]:
+        try:
+            open_item(item, dek, box_uid)
+            return True
+        except (WrongKey, ValueError, KeyError):
+            pass
+    return False
+
+
 def open_raw(path, key_files):
     with open(path, encoding="utf-8") as f:
         export = json.load(f)
@@ -138,10 +149,20 @@ def open_raw(path, key_files):
     for box in export["boxes"]:
         if not box.get("key_envelope") or not box["items"]:
             continue
-        envelope = json.loads(box["key_envelope"])
-        box_uid = envelope["box_uid"]
+        try:
+            envelope = json.loads(box["key_envelope"])
+            box_uid = envelope["box_uid"]
+        except (ValueError, KeyError, TypeError):
+            # A damaged envelope: only a key file can open the box, and says its uid.
+            envelope = None
+            box_uid = next(
+                (uid for uid, key in keys.items() if opens_with(box, uid, key)), None
+            )
         dek = keys.get(box_uid)
-        if dek is None:
+        if dek is not None and not opens_with(box, box_uid, dek):
+            print(f"The key file for {box['name']} is out of date.", file=sys.stderr)
+            dek = None
+        if dek is None and envelope is not None:
             dek = try_passkeys(box, envelope, worked)
         if dek is None:
             print(f"Skipped {box['name']}.", file=sys.stderr)
@@ -203,6 +224,12 @@ def open_box_path(path):
 
 
 def main():
+    # Box names and texts may hold any character, whatever the console's own encoding.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
     parser = argparse.ArgumentParser(
         description="Open an export of Secrets without any website."
     )
@@ -224,7 +251,8 @@ def main():
         results = open_box_path(args.file)
 
     if args.out:
-        os.makedirs(args.out, exist_ok=True)
+        # Only for you: the files hold your secrets in plain text.
+        os.makedirs(args.out, mode=0o700, exist_ok=True)
         taken = set()
         for name, text in results:
             safe = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", name).strip(" .") or "box"
@@ -232,7 +260,8 @@ def main():
             while target.lower() in taken or os.path.exists(target):
                 target, n = os.path.join(args.out, f"{safe} ({n}).txt"), n + 1
             taken.add(target.lower())
-            with open(target, "w", encoding="utf-8") as f:
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(text)
             print(f"Wrote {target}", file=sys.stderr)
     else:

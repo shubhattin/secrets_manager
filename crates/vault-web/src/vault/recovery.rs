@@ -6,9 +6,11 @@
 //! gets a new one ("Change passkey"): the file is a way back in, and every write then
 //! goes with a key that this browser made itself.
 //!
-//! Which envelopes have had a key file saved, or the notice dismissed, is kept in
-//! `localStorage` by envelope revision: random bytes that the database holds anyway,
-//! nothing secret. A new passkey brings a new revision, so the notice comes back.
+//! Which envelopes have a key file (saved here, or used here to open the box), and
+//! which had the notice dismissed, is kept in `localStorage` by envelope revision:
+//! random bytes that the database holds anyway, nothing secret. A new passkey brings a
+//! new revision, so the notice comes back, and says the old file is stale only where
+//! there was one.
 
 use std::cell::Cell;
 
@@ -22,8 +24,11 @@ use super::{close_dialog, dialog, render, with};
 use crate::dom::{self, by_id, document, find, spawn, toast};
 use crate::time;
 
-const SEEN: &str = "secrets:key-file-seen";
-const SEEN_MAX: usize = 200;
+/// Revisions that have a key file.
+const SAVED: &str = "secrets:key-file-saved";
+/// Revisions whose notice was dismissed without saving one.
+const DISMISSED: &str = "secrets:key-file-dismissed";
+const LIST_MAX: usize = 200;
 
 thread_local! {
   /// The box whose passkey was just changed while it had a key file, which now opens
@@ -31,21 +36,28 @@ thread_local! {
   static STALE: Cell<i32> = const { Cell::new(0) };
 }
 
-fn seen(revision: &str) -> bool {
-  dom::stored_list(SEEN).iter().any(|seen| seen == revision)
+fn listed(list: &str, revision: &str) -> bool {
+  dom::stored_list(list).iter().any(|known| known == revision)
 }
 
-fn mark_seen(revision: &str) {
-  let mut list = dom::stored_list(SEEN);
-  list.retain(|seen| seen != revision);
-  list.insert(0, revision.to_owned());
-  list.truncate(SEEN_MAX);
-  dom::store_list(SEEN, &list);
+fn add_to(list: &str, revision: &str) {
+  let mut known = dom::stored_list(list);
+  known.retain(|known| known != revision);
+  known.insert(0, revision.to_owned());
+  known.truncate(LIST_MAX);
+  dom::store_list(list, &known);
 }
 
-/// The key file's revision, if the box on the page is open.
-fn open_revision() -> Option<String> {
-  with(|state| Some(state.key.as_ref()?.envelope_revision()))
+/// The open box's revision, if it has anything stored with its key: an empty box's
+/// key is only kept once its first item is saved, so a file for it could be useless.
+fn open_revision() -> Result<String, &'static str> {
+  with(|state| match &state.key {
+    None => Err("Open the box first."),
+    Some(_) if state.is_empty() => {
+      Err("Save an item first: the box's key is only kept from then on.")
+    }
+    Some(key) => Ok(key.envelope_revision()),
+  })
 }
 
 /// "Download key file…" in the box menu: explain first.
@@ -53,10 +65,13 @@ pub fn ask() {
   if let Some(menu) = by_id("box-menu") {
     let _ = menu.hide_popover();
   }
-  if open_revision().is_none() {
-    toast("Open the box first.");
-  } else if let Some(dialog) = dialog("key-file") {
-    let _ = dialog.show_modal();
+  match open_revision() {
+    Err(message) => toast(message),
+    Ok(_) => {
+      if let Some(dialog) = dialog("key-file") {
+        let _ = dialog.show_modal();
+      }
+    }
   }
 }
 
@@ -103,7 +118,7 @@ KEEP IT SAFE
 /// "Download key file" in the dialog or the notice.
 pub fn save() {
   let made = with(|state| {
-    let key = state.key.as_ref()?;
+    let key = state.key.as_ref().filter(|_| !state.is_empty())?;
     let revision = key.envelope_revision();
     let block = key_file::block(key.envelope().box_uid(), &revision, &key.dek);
     Some((state.box_id, revision, block))
@@ -126,7 +141,7 @@ pub fn save() {
   );
   close_dialog("key-file");
   if dom::save_file(&file, text.as_bytes(), "text/plain;charset=utf-8") {
-    mark_seen(&revision);
+    add_to(SAVED, &revision);
     STALE.set(0);
     render_notice();
     toast("Key file saved. Keep it offline, away from exports.");
@@ -137,8 +152,8 @@ pub fn save() {
 
 /// "Not now" on the notice.
 pub fn dismiss() {
-  if let Some(revision) = open_revision() {
-    mark_seen(&revision);
+  if let Ok(revision) = open_revision() {
+    add_to(DISMISSED, &revision);
   }
   STALE.set(0);
   if let Some(notice) = by_id("key-file-notice") {
@@ -153,7 +168,7 @@ pub fn dismiss() {
 
 /// After a new passkey: if the box had a key file, say that it no longer works.
 pub fn passkey_changed(box_id: i32, old_revision: &str) {
-  if seen(old_revision) {
+  if listed(SAVED, old_revision) {
     STALE.set(box_id);
   }
 }
@@ -176,7 +191,9 @@ pub fn render_notice() {
     if STALE.get() == state.box_id {
       return Some("stale");
     }
-    (!seen(&key.envelope_revision())).then_some("new")
+    let revision = key.envelope_revision();
+    let settled = listed(SAVED, &revision) || listed(DISMISSED, &revision);
+    (!settled).then_some("new")
   });
   match variant {
     Some(variant) => {
@@ -220,6 +237,10 @@ pub fn picked(input: &HtmlInputElement) {
     match with(|state| state.accept_key_file(file, epoch)) {
       KeyFileOpened::Yes => {
         super::take_passkey("passkey");
+        // There is a key file for this key, so a new passkey makes it stale.
+        if let Ok(revision) = open_revision() {
+          add_to(SAVED, &revision);
+        }
         render();
       }
       KeyFileOpened::OtherBox => {
@@ -233,6 +254,11 @@ pub fn picked(input: &HtmlInputElement) {
       KeyFileOpened::WrongKey => {
         super::refuse(&form, "", "That key file doesn't open this box.");
       }
+      KeyFileOpened::NoEnvelope => super::refuse(
+        &form,
+        "",
+        "This box's stored key is damaged, so it can't be opened here. An export's raw/decrypt.py can still open it with this key file.",
+      ),
       KeyFileOpened::Gone => {}
     }
   });

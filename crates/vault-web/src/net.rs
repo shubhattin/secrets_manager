@@ -67,7 +67,8 @@ pub async fn get<T: DeserializeOwned>(url: &str) -> Result<T, String> {
     let init = RequestInit::new();
     init.set_signal(Some(&controller.signal()));
     let request = Request::new_with_str_and_init(url, &init)?;
-    let _timer = Timer::after(timeout_ms(0), move || controller.abort());
+    // Long enough for the largest box there can be on a slow connection.
+    let _timer = Timer::after(timeout_ms(8 * 1024 * 1024), move || controller.abort());
     let response = fetch(&request).await?;
     Ok::<_, JsValue>((response.status(), text(&response).await?))
   };

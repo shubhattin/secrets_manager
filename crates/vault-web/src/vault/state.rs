@@ -160,6 +160,8 @@ pub enum KeyFileOpened {
   Stale,
   /// It is for this box and its key, yet opens nothing: edited, or every item damaged.
   WrongKey,
+  /// The box's own envelope is damaged, so nothing says which box this is.
+  NoEnvelope,
   /// Locked, opened otherwise, or on another page since this began.
   Gone,
 }
@@ -249,12 +251,16 @@ impl State {
   /// `epoch`. Nothing confirms that key but the items it opens, so it has to open at
   /// least one. The box is read-only afterwards, until it has a new passkey.
   pub fn accept_key_file(&mut self, file: KeyFile, epoch: u32) -> KeyFileOpened {
-    let Some(envelope) = self.envelope.clone() else {
-      return KeyFileOpened::Gone;
-    };
     if self.epoch != epoch || self.key.is_some() {
       return KeyFileOpened::Gone;
     }
+    let Some(envelope) = self.envelope.clone() else {
+      return if self.sealed.is_empty() {
+        KeyFileOpened::Gone
+      } else {
+        KeyFileOpened::NoEnvelope
+      };
+    };
     if file.box_uid != envelope.box_uid() {
       return KeyFileOpened::OtherBox;
     }
@@ -367,6 +373,32 @@ impl State {
     } else {
       // Someone may be opening it right now, with the key that is no more.
       self.epoch = self.epoch.wrapping_add(1);
+    }
+  }
+
+  /// Before [`State::adopt`]: unsaved typing kept while locked is sealed with `old`, the
+  /// key about to go, so it is sealed again with `new`, or nothing could ever open it.
+  /// `nonce` gives fresh random bytes.
+  pub fn reseal_drafts(
+    &mut self,
+    box_id: i32,
+    old: &Key,
+    new: &Key,
+    nonce: &mut dyn FnMut() -> [u8; v2::NONCE_LEN],
+  ) {
+    if (self.box_id, self.envelope.as_ref()) != (box_id, Some(old.envelope())) {
+      return;
+    }
+    for draft in &mut self.drafts {
+      let Some((name, text)) = old.open(&draft.sealed) else {
+        continue;
+      };
+      let item_uid = &draft.sealed.item_uid;
+      let (dek, box_uid) = (&new.dek, new.envelope.box_uid());
+      let payload = v2::seal_item_checked(&name, &text, dek, box_uid, item_uid, nonce());
+      if let Some(payload) = payload {
+        draft.sealed.payload = payload;
+      }
     }
   }
 
@@ -631,6 +663,41 @@ mod tests {
     assert!(!state.read_only());
     assert!(state.key == Some(new));
     assert_eq!(state.keyring.len(), 1);
+  }
+
+  #[test]
+  fn drafts_kept_under_a_key_file_survive_a_new_passkey() {
+    let (key, new) = (new_key(1), new_key(2));
+    let mut state = locked(key.envelope(), &[(1, &key)]);
+    state.drafts = vec![Draft {
+      item: Some(1),
+      sealed: seal(&key, 40, "name", "typed while locked"),
+    }];
+    assert_eq!(state.accept_key_file(key_file(&key), 0), KeyFileOpened::Yes);
+    assert!(state.read_only() && state.drafts.len() == 1);
+    state.reseal_drafts(1, &key, &new, &mut || [3; 24]);
+    state.adopt(
+      1,
+      key.envelope(),
+      new.clone(),
+      &passkey("new"),
+      &replaced(&new, &[1]),
+      5,
+    );
+    let (restored, lost) = state.take_drafts();
+    assert!(!lost);
+    assert_eq!(*restored[0].text, "typed while locked");
+  }
+
+  #[test]
+  fn a_key_file_for_a_box_with_a_damaged_envelope_says_so() {
+    let key = new_key(1);
+    let mut state = locked(key.envelope(), &[(1, &key)]);
+    state.envelope = None;
+    assert_eq!(
+      state.accept_key_file(key_file(&key), 0),
+      KeyFileOpened::NoEnvelope
+    );
   }
 
   #[test]

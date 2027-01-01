@@ -11,6 +11,8 @@ use crate::vault::Passkey;
 /// One box of the export.
 pub struct Row {
   pub id: i32,
+  /// As listed on the page, for a box that couldn't be read.
+  pub name: String,
   /// As stored, once read.
   pub stored: Option<ExportedBox>,
   pub state: RowState,
@@ -33,8 +35,8 @@ pub enum RowState {
     dek: BoxDek,
     passkey: Passkey,
   },
-  /// Left out of `boxes/` by the user: only in `raw/vault.json`, or nowhere if it
-  /// couldn't be read.
+  /// Left out of `boxes/` by the user: only in `raw/vault.json`, or nowhere at all if
+  /// it couldn't be read ([`Look::Missing`]).
   Skipped,
 }
 
@@ -48,6 +50,8 @@ pub enum Look {
   Locked,
   Ready,
   Skipped,
+  /// Skipped after it couldn't be read: not in the export at all.
+  Missing,
 }
 
 impl Look {
@@ -60,6 +64,7 @@ impl Look {
       Self::Locked => "locked",
       Self::Ready => "ready",
       Self::Skipped => "skipped",
+      Self::Missing => "missing",
     }
   }
 }
@@ -83,19 +88,23 @@ pub struct Export {
   queue: VecDeque<(i32, Passkey, bool)>,
   /// Whether attempts are being worked through.
   pub working: bool,
-  /// Whether the zip is being made.
+  /// Whether the zip is being made. Nothing changes meanwhile.
   pub saving: bool,
+  /// When the boxes began to be read (UTC ms): the moment the export shows.
+  pub started_at: i64,
 }
 
 impl Export {
-  /// Forget everything, keys and passkeys included.
-  pub fn reset(&mut self, ids: &[i32]) {
+  /// Forget everything, keys and passkeys included. `boxes` are the ids and names on
+  /// the page.
+  pub fn reset(&mut self, boxes: &[(i32, String)]) {
     *self = Self {
       epoch: self.epoch.wrapping_add(1),
-      rows: ids
+      rows: boxes
         .iter()
-        .map(|&id| Row {
-          id,
+        .map(|(id, name)| Row {
+          id: *id,
+          name: name.clone(),
           stored: None,
           state: RowState::Loading,
           tried: Vec::new(),
@@ -106,14 +115,15 @@ impl Export {
     };
   }
 
-  /// Whether it holds anything secret: keys, or passkeys typed here.
+  /// Whether it holds anything secret: keys, or passkeys, tried or waiting, right or
+  /// wrong (a wrong one may be another box's).
   pub fn holds_secrets(&self) -> bool {
     !self.passkeys.is_empty()
       || !self.queue.is_empty()
       || self
         .rows
         .iter()
-        .any(|row| matches!(row.state, RowState::Open { .. }))
+        .any(|row| matches!(row.state, RowState::Open { .. }) || !row.tried.is_empty())
   }
 
   pub fn row(&self, id: i32) -> Option<&Row> {
@@ -154,6 +164,9 @@ impl Export {
 
   /// Read it again.
   pub fn retry(&mut self, id: i32) {
+    if self.saving {
+      return;
+    }
     if let Some(row) = self.row_mut(id)
       && matches!(row.state, RowState::Failed(_))
     {
@@ -163,6 +176,9 @@ impl Export {
 
   /// A passkey typed for one box; tried before anything else.
   pub fn typed(&mut self, id: i32, passkey: Passkey) {
+    if self.saving {
+      return;
+    }
     if let Some(row) = self.row_mut(id) {
       row.refused = false;
       // Typed again after a refusal: try it again.
@@ -239,6 +255,9 @@ impl Export {
 
   /// Leave a box out of `boxes/`, or take it back in.
   pub fn skip(&mut self, id: i32, skip: bool) {
+    if self.saving {
+      return;
+    }
     let Some(row) = self.row_mut(id) else { return };
     match (&row.state, skip) {
       (RowState::Skipped, false) => {
@@ -272,13 +291,15 @@ impl Export {
       RowState::Locked if working_on == Some(id) || self.pending(id) => Look::Trying,
       RowState::Locked => Look::Locked,
       RowState::Open { .. } => Look::Ready,
+      RowState::Skipped if row.stored.is_none() => Look::Missing,
       RowState::Skipped => Look::Skipped,
     })
   }
 
-  /// Every box is settled: open, empty, or left out. Nothing is still to be tried.
+  /// Every box is settled: open, empty, or left out. Nothing is still to be tried,
+  /// and at least one box was read.
   pub fn can_save(&self) -> bool {
-    !self.rows.is_empty()
+    self.rows.iter().any(|row| row.stored.is_some())
       && !self.saving
       && self.rows.iter().all(|row| {
         matches!(
@@ -337,10 +358,55 @@ mod tests {
     BoxDek::new([1; 32])
   }
 
+  fn boxes(ids: &[i32]) -> Vec<(i32, String)> {
+    ids.iter().map(|id| (*id, format!("box {id}"))).collect()
+  }
+
+  #[test]
+  fn a_refused_passkey_still_counts_as_a_secret() {
+    let mut export = Export::default();
+    export.reset(&boxes(&[1]));
+    export.loaded(1, Ok(stored(1, 1)), &[]);
+    export.typed(1, passkey("another box's"));
+    let attempt = export.next_attempt().unwrap();
+    export.refused(&attempt);
+    assert!(export.holds_secrets());
+  }
+
+  #[test]
+  fn nothing_changes_while_saving() {
+    let mut export = Export::default();
+    export.reset(&boxes(&[1, 2]));
+    export.loaded(1, Ok(stored(1, 1)), &[]);
+    export.loaded(2, Ok(stored(2, 1)), &[]);
+    export.skip(1, true);
+    export.skip(2, true);
+    export.saving = true;
+    export.skip(1, false);
+    export.typed(2, passkey("x"));
+    assert_eq!(export.look(1, None), Some(Look::Skipped));
+    assert!(export.next_attempt().is_none());
+  }
+
+  #[test]
+  fn a_box_that_could_not_be_read_is_missing_and_one_box_must_be_read() {
+    let mut export = Export::default();
+    export.reset(&boxes(&[1, 2]));
+    export.loaded(1, Err("offline".to_owned()), &[]);
+    export.loaded(2, Err("offline".to_owned()), &[]);
+    export.skip(1, true);
+    export.skip(2, true);
+    assert_eq!(export.look(1, None), Some(Look::Missing));
+    assert!(!export.can_save(), "nothing was read");
+    export.skip(2, false);
+    export.loaded(2, Ok(stored(2, 0)), &[]);
+    assert!(export.can_save());
+  }
+
   #[test]
   fn known_passkeys_are_tried_once_on_each_locked_box() {
     let mut export = Export::default();
-    export.reset(&[1, 2, 3]);
+    export.reset(&boxes(&[1, 2, 3]));
     let known = [passkey("a"), passkey("b")];
     export.loaded(1, Ok(stored(1, 2)), &known);
     export.loaded(2, Ok(stored(2, 0)), &known);
@@ -364,7 +430,7 @@ mod tests {
   #[test]
   fn a_passkey_that_opens_one_box_is_tried_on_the_others() {
     let mut export = Export::default();
-    export.reset(&[1, 2]);
+    export.reset(&boxes(&[1, 2]));
     export.loaded(1, Ok(stored(1, 1)), &[]);
     export.loaded(2, Ok(stored(2, 1)), &[]);
     export.typed(1, passkey("shared"));
@@ -385,7 +451,7 @@ mod tests {
   #[test]
   fn a_wrong_typed_passkey_is_reported_and_can_be_typed_again() {
     let mut export = Export::default();
-    export.reset(&[1]);
+    export.reset(&boxes(&[1]));
     export.loaded(1, Ok(stored(1, 1)), &[]);
     export.typed(1, passkey("typo"));
     let attempt = export.next_attempt().unwrap();
@@ -399,7 +465,7 @@ mod tests {
   #[test]
   fn skipping_settles_a_box_and_taking_it_back_locks_it_again() {
     let mut export = Export::default();
-    export.reset(&[1, 2]);
+    export.reset(&boxes(&[1, 2]));
     export.loaded(1, Ok(stored(1, 1)), &[]);
     export.loaded(2, Err("offline".to_owned()), &[]);
     export.skip(1, true);
@@ -416,12 +482,12 @@ mod tests {
   #[test]
   fn resetting_forgets_keys_and_passkeys() {
     let mut export = Export::default();
-    export.reset(&[1]);
+    export.reset(&boxes(&[1]));
     export.loaded(1, Ok(stored(1, 1)), &[passkey("a")]);
     let attempt = export.next_attempt().unwrap();
     export.opened(attempt, dek());
     let epoch = export.epoch;
-    export.reset(&[1]);
+    export.reset(&boxes(&[1]));
     assert!(!export.holds_secrets());
     assert_ne!(export.epoch, epoch);
     assert_eq!(export.look(1, None), Some(Look::Loading));

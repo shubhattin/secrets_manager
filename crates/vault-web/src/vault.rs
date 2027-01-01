@@ -430,6 +430,7 @@ fn lock() {
   with(State::lock);
   stop_deriving();
   crate::export::reset();
+  dom::forget_downloads();
   dom::clear_toast();
   if by_id("box").is_some() {
     dom::set_text(&document(), "#delete-item [data-item-name]", "");
@@ -1136,6 +1137,7 @@ async fn replace_all(passkey: &Passkey) -> Result<(), Failure> {
   let stamp = post_until_answered(&format!("/api/boxes/{box_id}/rekey"), &request).await?;
   let new = Key::new(dek, envelope);
   let locked = with(|state| {
+    state.reseal_drafts(box_id, &old, &new, &mut random);
     state.adopt(
       box_id,
       old.envelope(),
@@ -1252,11 +1254,9 @@ async fn delete(box_id: i32, item: &Item, envelope_rev: String) -> Result<(), Fa
 }
 
 /// Delete the unreadable items in a box.
+/// Also in a box opened with a key file: a delete writes nothing with the file's key,
+/// and a new passkey can only be set once every item can be read.
 pub fn delete_damaged(form: HtmlFormElement) {
-  if !writable() {
-    close_dialog("delete-damaged");
-    return;
-  }
   let (box_id, epoch) = with(|state| (state.box_id, state.epoch));
   dom::set_busy(&form, true);
   dom::show_error(&form, "");
@@ -1334,6 +1334,8 @@ pub fn rekey(form: HtmlFormElement) {
         close_dialog("rekey-box");
         render_counts();
         toast("Passkey changed.");
+        // Typing kept while it was opened with a key file, if any, can go on now.
+        restore_drafts();
       }
       Err(Failure::Unanswered) => dom::show_error(
         &form,

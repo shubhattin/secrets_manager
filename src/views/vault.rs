@@ -273,7 +273,12 @@ async fn export_dialog(cx: &Cx, boxes: &[BoxSummary]) -> Result<impl View> {
         </p>
         <ul class="export-list" role="list">
             for b in boxes {
-                <li class="export-row" data-export-box=(b.id) data-state="loading">
+                <li
+                    class="export-row"
+                    data-export-box=(b.id)
+                    data-name=(&b.name)
+                    data-state="loading"
+                >
                     <div class="flex items-center gap-3">
                         <span class="export-mark" aria-hidden="true">
                             <span class="mark-spin"></span>
@@ -310,6 +315,7 @@ async fn export_dialog(cx: &Cx, boxes: &[BoxSummary]) -> Result<impl View> {
                             type="button"
                             data-act="export-skip"
                             class="export-action"
+                            aria-label=(format!("Skip {}", b.name))
                         >
                             "Skip"
                         </button>
@@ -317,6 +323,7 @@ async fn export_dialog(cx: &Cx, boxes: &[BoxSummary]) -> Result<impl View> {
                             type="button"
                             data-act="export-include"
                             class="export-action"
+                            aria-label=(format!("Include {}", b.name))
                         >
                             "Include"
                         </button>
@@ -324,6 +331,7 @@ async fn export_dialog(cx: &Cx, boxes: &[BoxSummary]) -> Result<impl View> {
                             type="button"
                             data-act="export-retry"
                             class="export-action"
+                            aria-label=(format!("Read {} again", b.name))
                         >
                             "Try again"
                         </button>
@@ -380,7 +388,7 @@ async fn export_dialog(cx: &Cx, boxes: &[BoxSummary]) -> Result<impl View> {
                 </dd>
                 <dt>"raw/vault.json"</dt>
                 <dd>
-                    "Every box exactly as stored, including skipped ones. Still encrypted."
+                    "Every box that could be read, exactly as stored and still encrypted, skipped ones included."
                 </dd>
                 <dt>"raw/decrypt.py"</dt>
                 <dd>
@@ -394,7 +402,7 @@ async fn export_dialog(cx: &Cx, boxes: &[BoxSummary]) -> Result<impl View> {
                 attrs: attributes! { class="size-4 shrink-0" }
             )
             <span>
-                "Nothing leaves this tab unencrypted. Anyone who gets the zip can try passkeys offline, so it's only as safe as your weakest one."
+                "Items leave this tab only encrypted. Box names, item counts and dates stay readable, as on the server. Anyone who gets the zip can try passkeys offline, so it's only as safe as your weakest one."
             </span>
         </p>
         <p data-export-error="" class="alert mt-4" role="alert" hidden=""></p>
@@ -873,7 +881,7 @@ async fn open_panel(cx: &Cx) -> Result<impl View> {
         <div>
             <h2 class="font-display text-xl" data-title=""></h2>
             <p class="mt-1.5 text-sm text-muted-foreground">
-                "The passkey is right, but what's stored isn't what was saved. It was damaged or changed outside of this app. A backup of the database may still have it."
+                "The rest of this box opened with the same key, but what's stored for these isn't what was saved. It was damaged or changed outside of this app. A backup of the database, or an export, may still have it."
             </p>
         </div>
         <button
@@ -971,7 +979,7 @@ async fn box_dialogs(cx: &Cx, id: i32, name: &str, items: usize) -> Result<impl 
         title: "Delete unreadable items",
         <form data-submit="delete-damaged" class="mt-3 flex flex-col gap-6">
             <p class="text-muted-foreground">
-                "This deletes every item in this box that can't be read. You haven't seen what's in them, and it can't be undone."
+                "This deletes every item in this box that can't be read with its key. You haven't seen what's in them, and it can't be undone. Opened with a key file? Make sure it's the newest one for this box first."
             </p>
             <p data-error="" class="alert" role="alert" hidden=""></p>
             <div class="flex justify-end gap-2">

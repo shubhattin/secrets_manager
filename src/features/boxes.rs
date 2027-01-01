@@ -150,27 +150,36 @@ pub struct BoxContents {
   pub items: Vec<Item>,
 }
 
-/// What's in a box, or `None` if this user has no such box.
-pub async fn contents(cx: &Cx, user_id: &str, box_id: i32) -> Result<Option<BoxContents>> {
-  // Both queries must see the same moment: an envelope doesn't fit the items from
-  // before or after its time.
-  let txn = db(cx)
+/// A box and its items, if this user has it. Both queries see the same moment: an
+/// envelope doesn't fit the items from before or after its time.
+async fn read_box(
+  db: &DbPool,
+  user_id: &str,
+  box_id: i32,
+) -> Result<Option<(categories::Model, Vec<items::Model>)>, DbErr> {
+  let txn = db
     .begin_with_config(
       Some(IsolationLevel::RepeatableRead),
       Some(AccessMode::ReadOnly),
     )
-    .await
-    .map_err(page_error("begin"))?;
-  let row = owned(user_id, box_id).one(&txn).await;
-  let Some(row) = row.map_err(page_error("load box"))? else {
+    .await?;
+  let Some(row) = owned(user_id, box_id).one(&txn).await? else {
     return Ok(None);
   };
   let items = items::Entity::find()
     .filter(items::Column::CategoryId.eq(box_id))
     .order_by_asc(items::Column::Id)
     .all(&txn)
-    .await
-    .map_err(page_error("load items"))?;
+    .await?;
+  Ok(Some((row, items)))
+}
+
+/// What's in a box, or `None` if this user has no such box.
+pub async fn contents(cx: &Cx, user_id: &str, box_id: i32) -> Result<Option<BoxContents>> {
+  let read = read_box(db(cx), user_id, box_id).await;
+  let Some((row, items)) = read.map_err(page_error("load box"))? else {
+    return Ok(None);
+  };
   Ok(Some(BoxContents {
     key_envelope: row.key_envelope,
     created_at: ts_ms(row.created_at),
@@ -179,24 +188,12 @@ pub async fn contents(cx: &Cx, user_id: &str, box_id: i32) -> Result<Option<BoxC
   }))
 }
 
-/// A box exactly as stored, envelope and items read at the same moment.
+/// A box exactly as stored, for an export.
 pub async fn export(db: &DbPool, user_id: &str, box_id: i32) -> Reply<ExportedBox> {
-  let txn = db
-    .begin_with_config(
-      Some(IsolationLevel::RepeatableRead),
-      Some(AccessMode::ReadOnly),
-    )
-    .await
-    .map_err(unavailable("begin"))?;
-  let row = owned(user_id, box_id).one(&txn).await;
-  let row = row.map_err(unavailable("load box"))?;
-  let row = row.ok_or(Refusal::NoSuchBox)?;
-  let items = items::Entity::find()
-    .filter(items::Column::CategoryId.eq(box_id))
-    .order_by_asc(items::Column::Id)
-    .all(&txn)
-    .await
-    .map_err(unavailable("load items"))?;
+  let read = read_box(db, user_id, box_id).await;
+  let (row, items) = read
+    .map_err(unavailable("load box"))?
+    .ok_or(Refusal::NoSuchBox)?;
   Ok(ExportedBox {
     id: row.id,
     name: row.description,

@@ -225,6 +225,19 @@ pub fn random<const N: usize>() -> [u8; N] {
   bytes
 }
 
+thread_local! {
+  /// Object URLs of downloads that may not have been read yet.
+  static DOWNLOADS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Forget downloads handed to the browser: their files can't be read through this page
+/// any more. On locking, since a key file is one.
+pub fn forget_downloads() {
+  for url in DOWNLOADS.take() {
+    let _ = Url::revoke_object_url(&url);
+  }
+}
+
 /// Hand `bytes` to the browser as a download called `name`. False if it refused.
 pub fn save_file(name: &str, bytes: &[u8], mime: &str) -> bool {
   let saved = || -> Option<()> {
@@ -233,6 +246,7 @@ pub fn save_file(name: &str, bytes: &[u8], mime: &str) -> bool {
     options.set_type(mime);
     let blob = Blob::new_with_u8_array_sequence_and_options(&parts, &options).ok()?;
     let url = Url::create_object_url_with_blob(&blob).ok()?;
+    DOWNLOADS.with_borrow_mut(|urls| urls.push(url.clone()));
     let link: HtmlAnchorElement = document().create_element("a").ok()?.dyn_into().ok()?;
     link.set_href(&url);
     link.set_download(name);
@@ -245,6 +259,7 @@ pub fn save_file(name: &str, bytes: &[u8], mime: &str) -> bool {
       link.remove();
       // Some browsers read the file only after the click has been handled.
       sleep(30_000).await;
+      DOWNLOADS.with_borrow_mut(|urls| urls.retain(|known| *known != url));
       let _ = Url::revoke_object_url(&url);
     });
     Some(())
@@ -252,7 +267,8 @@ pub fn save_file(name: &str, bytes: &[u8], mime: &str) -> bool {
   saved().is_some()
 }
 
-/// The text of a file the user picked. `None` if it couldn't be read, or isn't UTF-8.
+/// The text of a file the user picked, invalid UTF-8 replaced. `None` if it couldn't be
+/// read.
 pub async fn read_text(file: &File) -> Option<Zeroizing<String>> {
   let text = wasm_bindgen_futures::JsFuture::from(file.text())
     .await

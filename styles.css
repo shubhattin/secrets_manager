@@ -961,6 +961,9 @@
       rounded-xl border border-border/90 bg-background/45;
     scrollbar-width: thin;
   }
+  .export-list[inert] {
+    @apply opacity-70 transition-opacity;
+  }
   .export-row {
     @apply px-3.5 py-3 transition-colors duration-300;
     animation: arrive-up 0.34s cubic-bezier(0.16, 1, 0.3, 1) backwards;
@@ -971,10 +974,11 @@
   .export-row:nth-child(5) { animation-delay: 0.12s; }
   .export-row:nth-child(n + 6) { animation-delay: 0.15s; }
   .export-row[data-state='skipped'],
+  .export-row[data-state='missing'],
   .export-row[data-state='empty'] {
     @apply bg-foreground/2;
   }
-  .export-row[data-state='skipped'] .truncate {
+  .export-row:is([data-state='skipped'], [data-state='missing']) .truncate {
     @apply text-muted-foreground line-through decoration-muted-foreground/50;
   }
 
@@ -994,7 +998,7 @@
   .export-row[data-state='ready'] .mark-ready,
   .export-row[data-state='locked'] .mark-locked,
   .export-row:is([data-state='skipped'], [data-state='empty']) .mark-idle,
-  .export-row[data-state='failed'] .mark-failed {
+  .export-row:is([data-state='failed'], [data-state='missing']) .mark-failed {
     display: block;
   }
   .export-row[data-state='trying'] .export-mark {
@@ -1009,11 +1013,14 @@
   .export-row[data-state='locked'] .export-mark {
     @apply border-warn/45 bg-warn/10 text-warn;
   }
-  .export-row[data-state='failed'] .export-mark {
+  .export-row:is([data-state='failed'], [data-state='missing']) .export-mark {
     @apply border-destructive/40 bg-destructive/10 text-destructive;
   }
   .export-row[data-state='ready'] .export-status {
     @apply font-medium text-ok;
+  }
+  .export-row[data-state='missing'] .export-status {
+    color: color-mix(in oklch, var(--destructive) 74%, var(--foreground));
   }
   .export-row[data-state='locked'] .export-status {
     color: color-mix(in oklch, var(--warn) 80%, var(--foreground));
@@ -1027,7 +1034,7 @@
   .export-row:is([data-state='locked'], [data-state='trying'], [data-state='ready'])
     [data-act='export-skip'],
   .export-row[data-state='failed'] :is([data-act='export-skip'], [data-act='export-retry']),
-  .export-row[data-state='skipped'] [data-act='export-include'] {
+  .export-row:is([data-state='skipped'], [data-state='missing']) [data-act='export-include'] {
     @apply inline-flex items-center;
   }
   .export-note {

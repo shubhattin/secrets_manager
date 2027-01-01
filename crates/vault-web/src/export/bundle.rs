@@ -50,6 +50,9 @@ pub struct Exported {
   pub outcome: Outcome,
 }
 
+/// A box that couldn't be read, and so isn't in the export at all: its id and name.
+pub type Missing = (i32, String);
+
 /// When and where the export was made.
 pub struct Made<'a> {
   pub at_ms: i64,
@@ -79,7 +82,15 @@ pub fn box_text(
   made: &Made,
   time: &dyn Fn(i64) -> String,
 ) -> Zeroizing<String> {
-  let mut out = Zeroizing::new(String::new());
+  // Room for all of it from the start: growing would leave copies of the text behind
+  // in memory that was given back.
+  let room = entries
+    .iter()
+    .map(|entry| entry.name.len() + entry.text.len() + RULE.len() + 256)
+    .sum::<usize>()
+    + name.len()
+    + 512;
+  let mut out = Zeroizing::new(String::with_capacity(room));
   let items = count(entries.len(), "item", "items");
   out.push_str(&format!("{name}\n{items} · exported {}\n", made.label));
   if unreadable > 0 {
@@ -148,9 +159,17 @@ struct Raw<'a> {
   origin: &'a str,
   note: &'static str,
   boxes: Vec<&'a ExportedBox>,
+  /// Boxes that couldn't be read when the export was made.
+  missing: Vec<MissingBox<'a>>,
 }
 
-fn raw_json(boxes: &[Exported], made: &Made) -> String {
+#[derive(Serialize)]
+struct MissingBox<'a> {
+  id: i32,
+  name: &'a str,
+}
+
+fn raw_json(boxes: &[Exported], missing: &[Missing], made: &Made) -> String {
   let raw = Raw {
     format: "secrets-vault-export",
     version: 1,
@@ -159,22 +178,29 @@ fn raw_json(boxes: &[Exported], made: &Made) -> String {
     origin: made.origin,
     note: "Exactly as stored: key_envelope and every payload are still encrypted. README.txt says how to open them.",
     boxes: boxes.iter().map(|b| &b.stored).collect(),
+    missing: missing
+      .iter()
+      .map(|(id, name)| MissingBox { id: *id, name })
+      .collect(),
   };
   serde_json::to_string_pretty(&raw).expect("strings and numbers serialize") + "\n"
 }
 
-fn readme(boxes: &[Exported], files: &[String], made: &Made) -> String {
+fn readme(boxes: &[Exported], files: &[String], missing: &[Missing], made: &Made) -> String {
   let sealed = boxes
     .iter()
     .filter(|b| matches!(b.outcome, Outcome::Sealed { .. }))
     .count();
-  let width = boxes
+  let names = boxes
     .iter()
-    .map(|b| b.stored.name.chars().count())
+    .map(|b| &b.stored.name)
+    .chain(missing.iter().map(|(_, n)| n));
+  let width = names
+    .map(|name| name.chars().count())
     .max()
     .unwrap_or(0)
     .clamp(8, 32);
-  let what: Vec<(String, String)> = boxes
+  let mut what: Vec<(&str, String, String)> = boxes
     .iter()
     .zip(files)
     .map(|(b, file)| match &b.outcome {
@@ -186,20 +212,31 @@ fn readme(boxes: &[Exported], files: &[String], made: &Made) -> String {
           0 => items,
           n => format!("{items}, {n} damaged"),
         };
-        (items, format!("boxes/{file}"))
+        (b.stored.name.as_str(), items, format!("boxes/{file}"))
       }
-      Outcome::Skipped => ("skipped".to_owned(), "only in raw/vault.json".to_owned()),
-      Outcome::Empty => ("empty".to_owned(), String::new()),
+      Outcome::Skipped => (
+        b.stored.name.as_str(),
+        "skipped".to_owned(),
+        "only in raw/vault.json".to_owned(),
+      ),
+      Outcome::Empty => (b.stored.name.as_str(), "empty".to_owned(), String::new()),
     })
     .collect();
+  for (_, name) in missing {
+    what.push((
+      name,
+      "MISSING".to_owned(),
+      "couldn't be read, so it isn't in this export at all".to_owned(),
+    ));
+  }
   let what_width = what
     .iter()
-    .map(|(w, _)| w.chars().count())
+    .map(|(_, w, _)| w.chars().count())
     .max()
     .unwrap_or(0);
   let mut rows = String::new();
-  for (b, (state, file)) in boxes.iter().zip(&what) {
-    let name: String = b.stored.name.chars().take(width).collect();
+  for (name, state, file) in &what {
+    let name: String = name.chars().take(width).collect();
     let name_pad = " ".repeat(width - name.chars().count());
     let row = format!("  {name}{name_pad}   {state:what_width$}   {file}");
     rows.push_str(row.trim_end());
@@ -209,13 +246,20 @@ fn readme(boxes: &[Exported], files: &[String], made: &Made) -> String {
   let label = made.label;
   let total = count(boxes.len(), "box", "boxes");
   let in_boxes = count(sealed, "box", "boxes");
+  let missing_note = match missing.len() {
+    0 => String::new(),
+    1 => "\n  1 box couldn't be read when this was made and is missing: see below.\n".to_owned(),
+    n => format!("\n  {n} boxes couldn't be read when this was made and are missing: see below.\n"),
+  };
   format!(
     "\
 SECRETS: EXPORT OF YOUR VAULT
 Made {label} from {origin}
 
-Everything secret in this folder is encrypted. Each box opens with its own
-passkey, typed exactly as you type it in the app (spaces and capitals count).
+Every item in this folder is encrypted. Each box opens with its own passkey,
+typed exactly as you type it in the app (spaces and capitals count). Box names,
+item counts and dates are not encrypted, here as on the server: they're in the
+file names, this README and raw/vault.json.
 
 
 WHAT IS IN HERE
@@ -223,7 +267,7 @@ WHAT IS IN HERE
   boxes/           {in_boxes} as readable text, each sealed with the box's passkey
   raw/vault.json   all {total} exactly as stored, still encrypted the app's way
   raw/decrypt.py   opens either of them on your computer, without any website
-
+{missing_note}
 
 YOUR BOXES
 
@@ -291,12 +335,12 @@ THE FORMATS, FOR THE CURIOUS
 }
 
 /// The files of the export, under its folder.
-pub fn files(boxes: &[Exported], made: &Made) -> Vec<(String, Vec<u8>)> {
+pub fn files(boxes: &[Exported], missing: &[Missing], made: &Made) -> Vec<(String, Vec<u8>)> {
   let root = folder(made);
   let names = box_files(boxes);
   let mut files = vec![(
     format!("{root}/README.txt"),
-    readme(boxes, &names, made).into_bytes(),
+    readme(boxes, &names, missing, made).into_bytes(),
   )];
   for (b, name) in boxes.iter().zip(&names) {
     if let Outcome::Sealed { payload, .. } = &b.outcome {
@@ -308,7 +352,7 @@ pub fn files(boxes: &[Exported], made: &Made) -> Vec<(String, Vec<u8>)> {
   }
   files.push((
     format!("{root}/raw/vault.json"),
-    raw_json(boxes, made).into_bytes(),
+    raw_json(boxes, missing, made).into_bytes(),
   ));
   files.push((
     format!("{root}/raw/decrypt.py"),
@@ -318,8 +362,8 @@ pub fn files(boxes: &[Exported], made: &Made) -> Vec<(String, Vec<u8>)> {
 }
 
 /// The zip, or `None` past what a zip can hold.
-pub fn archive(boxes: &[Exported], made: &Made) -> Option<Vec<u8>> {
-  let files = files(boxes, made);
+pub fn archive(boxes: &[Exported], missing: &[Missing], made: &Made) -> Option<Vec<u8>> {
+  let files = files(boxes, missing, made);
   let refs = files
     .iter()
     .map(|(name, data)| (name.as_str(), data.as_slice()));
@@ -425,7 +469,8 @@ mod tests {
         outcome: Outcome::Empty,
       },
     ];
-    let files = files(&boxes, &made());
+    let missing = [(4, "Lost".to_owned())];
+    let files = files(&boxes, &missing, &made());
     let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
       names,
@@ -443,6 +488,11 @@ mod tests {
     );
     assert!(readme.contains("\n  Old        skipped              only in raw/vault.json\n"));
     assert!(readme.contains("\n  Travel     empty\n"));
+    assert!(
+      readme.contains("\n  Lost       MISSING              couldn't be read"),
+      "{readme}"
+    );
+    assert!(readme.contains("1 box couldn't be read when this was made and is missing"));
     assert!(readme.contains(TOOL_URL));
     assert_eq!(files[1].1, b"xchacha20poly1305:AAAA\n");
 
@@ -452,6 +502,7 @@ mod tests {
     assert_eq!(raw["boxes"][0]["items"][0]["item_uid"], "ab".repeat(16));
     assert_eq!(raw["boxes"][0]["key_envelope"], "{\"v\":2}");
     assert!(raw["boxes"][2]["key_envelope"].is_null());
-    assert!(archive(&boxes, &made()).is_some());
+    assert_eq!(raw["missing"][0]["name"], "Lost");
+    assert!(archive(&boxes, &missing, &made()).is_some());
   }
 }

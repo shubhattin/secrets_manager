@@ -32,8 +32,9 @@ projects `rent_record` and `links_tool` use the same stack and layout.
   format of hash.shubhattin.in/encrypt, pinned by `tests/hash_tool.rs` with payloads made
   by that tool's own code) and `crypto/key_file.rs` (key files). Both are promises to
   files people keep: change them like stored rows, with a new version next to the old.
-- An export key comes from the box's passkey with a **fresh salt**, never the envelope's
-  salt: it must not be the key-encryption key.
+- An export key comes from the box's passkey with a **fresh salt for every box**, never
+  the envelope's salt (it must not be the key-encryption key) and never shared between
+  boxes (the zip would show which boxes share a passkey).
 
 ## Rules that keep secrets in the browser
 
@@ -53,13 +54,16 @@ projects `rent_record` and `links_tool` use the same stack and layout.
 - Locking by itself keeps unsaved typing as encrypted drafts (`Draft`).
 - A box opened with a key file has no passkey in memory and is **read-only**
   (`State::read_only`) until "Change passkey" wraps a fresh key: nothing vouches for
-  the file's key but the items it opens. File inputs have no `name` either.
+  the file's key but the items it opens. Deleting unreadable items is allowed (it
+  writes nothing with that key, and a new passkey needs every item readable). Drafts
+  are sealed again for the new key (`State::reseal_drafts`). File inputs have no
+  `name` either.
 - The export (`vault-web/src/export.rs`) decrypts only in memory and seals each box
   before it goes into the zip; its keys and typed passkeys go on close, lock, and save.
   Locking waits for nothing it holds (`export::holds_secrets`).
-- `localStorage` holds one thing: envelope revisions whose key file was saved or whose
-  notice was dismissed (`vault/recovery.rs`). Revisions are random and in the database
-  anyway. Nothing else goes there.
+- `localStorage` holds two lists of envelope revisions: those with a key file (saved or
+  used here) and those whose notice was dismissed (`vault/recovery.rs`). Revisions are
+  random and in the database anyway. Nothing else goes there.
 - Never call `.click()` (or anything that fires a bubbling event) synchronously inside a
   handler: the document's listener would run inside itself and wasm-bindgen throws.
   Defer it (`dom::save_file`) or use native markup (`<label for>`).

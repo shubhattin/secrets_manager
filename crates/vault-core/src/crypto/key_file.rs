@@ -1,6 +1,6 @@
 //! Key files: a box's own key ([`v2::BoxDek`]) written down, to open the box when its
-//! passkey is forgotten. It opens the items directly, without the passkey or the
-//! envelope, until the box gets a new key (a new passkey, or its last item deleted).
+//! passkey is forgotten. It opens the items directly, without the passkey, until the
+//! box gets a new key (a new passkey, or its last item deleted).
 //!
 //! The file is text for people to read (written by the browser), with one line of
 //! JSON between two markers:
@@ -60,6 +60,14 @@ impl KeyFileError {
   }
 }
 
+/// What says which kind of file it is, read first. Other fields are skipped without
+/// being copied, the key among them.
+#[derive(Deserialize)]
+struct Kind {
+  kind: String,
+  v: u64,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Stored {
@@ -95,17 +103,11 @@ pub fn parse(text: &str) -> Result<KeyFile, KeyFileError> {
     None if text.contains(KIND) => text.trim(),
     None => return Err(KeyFileError::NotAKeyFile),
   };
-  let kind = serde_json::from_str::<serde_json::Value>(json)
-    .ok()
-    .and_then(|value| {
-      Some((
-        value.get("kind")?.as_str()? == KIND,
-        value.get("v")?.as_u64()?,
-      ))
-    });
-  match kind {
-    Some((true, v)) if v > u64::from(VERSION) => return Err(KeyFileError::Newer),
-    Some((true, _)) => {}
+  match serde_json::from_str::<Kind>(json) {
+    Ok(kind) if kind.kind == KIND && kind.v > u64::from(VERSION) => {
+      return Err(KeyFileError::Newer);
+    }
+    Ok(kind) if kind.kind == KIND => {}
     _ => return Err(KeyFileError::Damaged),
   }
   let mut stored: Stored = serde_json::from_str(json).map_err(|_| KeyFileError::Damaged)?;

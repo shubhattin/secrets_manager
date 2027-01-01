@@ -33,9 +33,10 @@ pub fn file_name_part(name: &str, fallback: &str) -> String {
     || (stem.len() == 4
       && (stem.starts_with("COM") || stem.starts_with("LPT"))
       && stem.as_bytes()[3].is_ascii_digit());
+  // Windows looks at what comes before the first dot, so only a prefix helps.
   match cleaned.trim_end_matches(['.', ' ']) {
     "" => fallback.to_owned(),
-    name if reserved => format!("{name}_"),
+    name if reserved => format!("_{name}"),
     name => name.to_owned(),
   }
 }
@@ -210,8 +211,9 @@ mod tests {
     assert_eq!(file_name_part("a\nb\tc", "box-1"), "a b c");
     assert_eq!(file_name_part("पासवर्ड", "box-1"), "पासवर्ड");
     assert_eq!(file_name_part("...", "box-7"), "box-7");
-    assert_eq!(file_name_part("con", "box-1"), "con_");
-    assert_eq!(file_name_part("LPT1.txt", "box-1"), "LPT1.txt_");
+    assert_eq!(file_name_part("con", "box-1"), "_con");
+    assert_eq!(file_name_part("LPT1.txt", "box-1"), "_LPT1.txt");
+    assert_eq!(file_name_part("con.bank", "box-1"), "_con.bank");
     assert_eq!(file_name_part("Console", "box-1"), "Console");
     assert_eq!(
       file_name_part(&"x".repeat(80), "b").chars().count(),
