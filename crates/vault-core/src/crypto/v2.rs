@@ -1,5 +1,5 @@
-//! The format of boxes with `crypto_version = 2`. **Stored rows depend on every
-//! detail here**; `tests/v2.rs` checks it against values computed by libsodium.
+//! The vault encryption format. **Stored rows depend on every detail here**;
+//! `tests/v2.rs` checks it against values computed by libsodium.
 //!
 //! ```text
 //! passkey, salt ──Argon2id──▶ key-encryption key ──wraps──▶ box key ──seals──▶ items
@@ -10,16 +10,14 @@
 //!   costs: the [`KeyEnvelope`], `categories.key_envelope`.
 //! - An item's name and text are sealed together, padded to a multiple of
 //!   [`PAD_TO`] bytes so that the length of a password doesn't show:
-//!   `base64(nonce || ciphertext || tag)`, `items.payload`. It has no `-`, which every
-//!   text of the first format has.
+//!   `base64(nonce || ciphertext || tag)`, `items.payload`.
 //! - Both use XChaCha20-Poly1305 with a fresh random nonce. The additional data names
 //!   the box and the item, so nothing opens in a place it wasn't sealed for. It names
 //!   them by random uids stored with the data, never by ids of the database or the auth
 //!   server: a restore or a move to other accounts may change those, and the data would
 //!   be lost.
 //!
-//! The tag makes a wrong key and any change to the stored data noticeable, unlike in
-//! the first format ([`super`]). Random bytes always come from the caller.
+//! Random bytes always come from the caller.
 
 use std::fmt;
 

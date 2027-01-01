@@ -5,7 +5,7 @@
 //!
 //! JSON ([`vault_core::api`]), called by `crates/vault-web`:
 //! - `POST /api/boxes/{box_id}/items`, `…/items/{item_id}`, `…/items/{item_id}/delete`
-//! - `POST /api/boxes/{box_id}/migrate`, `/api/boxes/{box_id}/rekey`
+//! - `POST /api/boxes/{box_id}/rekey`
 //!
 //! Every query is limited to the signed-in user's boxes. Every write to an item locks
 //! its box first, and then does what [`rules`] says.
@@ -16,10 +16,11 @@ mod tests;
 
 use std::collections::HashMap;
 
+use chrono::Utc;
 use sea_orm::{
   AccessMode, ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseTransaction, DbErr,
   EntityTrait, IsolationLevel, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Select,
-  TransactionTrait,
+  TransactionTrait, prelude::DateTimeWithTimeZone,
 };
 use serde::Deserialize;
 use topcoat::{
@@ -33,8 +34,7 @@ use topcoat::{
   },
 };
 use vault_core::api::{
-  AddItem, DeleteItem, EditItem, Item, Migrate, Refusal, Rekey, ReplaceItem, Reply, Sealed,
-  SealedV1, SealedV2,
+  AddItem, BoxStamp, DeleteItem, EditItem, Item, Refusal, Rekey, ReplaceItem, Reply, Sealed,
 };
 use vault_core::text::clean_box_name;
 
@@ -42,7 +42,7 @@ use crate::entities::{categories, items};
 use crate::features::auth::require_user;
 use crate::state::AppState;
 use crate::utils::db::DbPool;
-use rules::{Action, Add, Change, Current, Replace, V2, Why};
+use rules::{Action, Add, Change, Current, Replace};
 
 path_param!(pub box_id: i32 else not_found);
 path_param!(pub item_id: i32 else not_found);
@@ -54,38 +54,23 @@ fn db(cx: &Cx) -> &DbPool {
   &context::<AppState>(cx).db
 }
 
-fn item_of(row: items::Model) -> Item {
-  let sealed = match (row.item_uid, row.payload) {
-    (Some(item_uid), Some(payload)) if row.crypto_version == V2 => {
-      Sealed::V2(SealedV2 { item_uid, payload })
-    }
-    _ => Sealed::V1(SealedV1 {
-      description_encrypted: row.description_encrypted,
-      text_encrypted: row.text_encrypted,
-    }),
-  };
-  Item { id: row.id, sealed }
+fn now_utc() -> DateTimeWithTimeZone {
+  Utc::now().fixed_offset()
 }
 
-/// The columns that hold an item's contents. The ones its format doesn't use are emptied.
-fn columns_of(sealed: Sealed) -> items::ActiveModel {
-  let (version, old, item_uid, payload) = match sealed {
-    Sealed::V1(old) => (rules::V1, old, None, None),
-    Sealed::V2(new) => {
-      let unused = SealedV1 {
-        description_encrypted: String::new(),
-        text_encrypted: String::new(),
-      };
-      (V2, unused, Some(new.item_uid), Some(new.payload))
-    }
-  };
-  items::ActiveModel {
-    description_encrypted: Set(old.description_encrypted),
-    text_encrypted: Set(old.text_encrypted),
-    crypto_version: Set(version),
-    item_uid: Set(item_uid),
-    payload: Set(payload),
-    ..Default::default()
+fn ts_ms(dt: Option<DateTimeWithTimeZone>) -> Option<i64> {
+  dt.map(|t| t.timestamp_millis())
+}
+
+fn item_of(row: items::Model) -> Item {
+  Item {
+    id: row.id,
+    sealed: Sealed {
+      item_uid: row.item_uid,
+      payload: row.payload,
+    },
+    created_at: ts_ms(row.created_at),
+    updated_at: ts_ms(row.updated_at),
   }
 }
 
@@ -114,6 +99,8 @@ pub struct BoxSummary {
   pub id: i32,
   pub name: String,
   pub items: u64,
+  pub created_at: Option<i64>,
+  pub updated_at: Option<i64>,
 }
 
 /// The user's boxes by name, with how many items each holds.
@@ -145,6 +132,8 @@ pub async fn list(cx: &Cx, user_id: &str) -> Result<Vec<BoxSummary>> {
           .map_or(0, |n| u64::try_from(*n).unwrap_or(0)),
         id: b.id,
         name: b.description,
+        created_at: ts_ms(b.created_at),
+        updated_at: ts_ms(b.updated_at),
       })
       .collect(),
   )
@@ -152,8 +141,9 @@ pub async fn list(cx: &Cx, user_id: &str) -> Result<Vec<BoxSummary>> {
 
 /// A box as the browser gets it: still encrypted, items oldest first.
 pub struct BoxContents {
-  pub version: i16,
   pub key_envelope: Option<String>,
+  pub created_at: Option<i64>,
+  pub updated_at: Option<i64>,
   pub items: Vec<Item>,
 }
 
@@ -179,8 +169,9 @@ pub async fn contents(cx: &Cx, user_id: &str, box_id: i32) -> Result<Option<BoxC
     .await
     .map_err(page_error("load items"))?;
   Ok(Some(BoxContents {
-    version: row.crypto_version,
     key_envelope: row.key_envelope,
+    created_at: ts_ms(row.created_at),
+    updated_at: ts_ms(row.updated_at),
     items: items.into_iter().map(item_of).collect(),
   }))
 }
@@ -192,46 +183,50 @@ fn owned(user_id: &str, box_id: i32) -> Select<categories::Entity> {
 
 /// Lock a box and load its items. Writes to a box wait for each other this way,
 /// so its passkey can't change halfway through one.
-async fn lock_items(txn: &DatabaseTransaction, user_id: &str, box_id: i32) -> Reply<Current> {
+async fn lock_items(
+  txn: &DatabaseTransaction,
+  user_id: &str,
+  box_id: i32,
+) -> Reply<(Current, Option<i64>)> {
   let row = owned(user_id, box_id).lock_exclusive().one(txn).await;
   let Some(row) = row.map_err(unavailable("lock box"))? else {
     return Err(Refusal::NoSuchBox);
   };
+  let updated_at = ts_ms(row.updated_at);
   let rows = items::Entity::find()
     .filter(items::Column::CategoryId.eq(box_id))
     .all(txn)
     .await
     .map_err(unavailable("load items"))?;
-  Ok(Current {
-    version: row.crypto_version,
-    key_envelope: row.key_envelope,
-    items: rows.into_iter().map(item_of).collect(),
-  })
+  Ok((
+    Current {
+      key_envelope: row.key_envelope,
+      items: rows.into_iter().map(item_of).collect(),
+    },
+    updated_at,
+  ))
 }
 
-/// Give a locked box an envelope, which makes it a v2 box, or take it away.
-async fn set_envelope(
+/// Touch a locked box's `updated_at`, optionally updating `key_envelope` as well.
+async fn update_box(
   txn: &DatabaseTransaction,
   box_id: i32,
-  envelope: Option<String>,
+  envelope: Option<Option<String>>,
+  at: DateTimeWithTimeZone,
 ) -> Reply<()> {
-  let row = categories::ActiveModel {
+  let mut row = categories::ActiveModel {
     id: Set(box_id),
-    crypto_version: Set(V2),
-    key_envelope: Set(envelope),
+    updated_at: Set(Some(at)),
     ..Default::default()
   };
-  let written = row.update(txn).await;
-  written.map(|_| ()).map_err(unavailable("write envelope"))
-}
-
-async fn write_item(txn: &DatabaseTransaction, id: i32, sealed: Sealed) -> Reply<()> {
-  let row = items::ActiveModel {
-    id: Set(id),
-    ..columns_of(sealed)
-  };
-  let written = row.update(txn).await;
-  written.map(|_| ()).map_err(unavailable("write item"))
+  if let Some(envelope) = envelope {
+    row.key_envelope = Set(envelope);
+  }
+  row
+    .update(txn)
+    .await
+    .map(|_| ())
+    .map_err(unavailable("update box"))
 }
 
 // ---------------------------------------------------------------------------
@@ -249,11 +244,12 @@ pub async fn create(cx: &Cx, Form(form): Form<NameForm>) -> Result<SeeOther> {
   let Some(name) = clean_box_name(&form.name) else {
     return Ok(see_other("/vault?error=name"));
   };
+  let now = now_utc();
   let row = categories::ActiveModel {
     user_id: Set(user.id.clone()),
     description: Set(name),
-    // Its envelope comes with the first item.
-    crypto_version: Set(V2),
+    created_at: Set(Some(now)),
+    updated_at: Set(Some(now)),
     ..Default::default()
   };
   let row = row.insert(db(cx)).await.map_err(page_error("create box"))?;
@@ -267,8 +263,10 @@ pub async fn rename(cx: &Cx, Form(form): Form<NameForm>) -> Result<SeeOther> {
   let Some(name) = clean_box_name(&form.name) else {
     return Ok(see_other(format!("/vault/{id}?error=name")));
   };
+  let now = now_utc();
   categories::Entity::update_many()
     .col_expr(categories::Column::Description, name.into())
+    .col_expr(categories::Column::UpdatedAt, Some(now).into())
     .filter(categories::Column::Id.eq(id))
     .filter(categories::Column::UserId.eq(&user.id))
     .exec(db(cx))
@@ -314,7 +312,7 @@ pub async fn delete(cx: &Cx, Form(form): Form<DeleteForm>) -> Result<SeeOther> {
   Ok(see_other("/vault"))
 }
 
-/// Names from the old app may hold doubled or trailing spaces nobody can see.
+/// Names from earlier versions may hold doubled or trailing spaces nobody can see.
 fn same_name(typed: &str, name: &str) -> bool {
   typed.split_whitespace().eq(name.split_whitespace())
 }
@@ -333,17 +331,21 @@ pub async fn add_item(cx: &Cx, Json(new): Json<AddItem>) -> Result<Json<Reply<It
 pub async fn insert(db: &DbPool, user_id: &str, box_id: i32, request: AddItem) -> Reply<Item> {
   // Here and below, dropping `txn` on any early return rolls it back.
   let txn = db.begin().await.map_err(unavailable("begin"))?;
-  let current = lock_items(&txn, user_id, box_id).await?;
+  let (current, _) = lock_items(&txn, user_id, box_id).await?;
   let (sealed, envelope) = match rules::add(&current, request)? {
     Add::Present(item) => return Ok(item),
     Add::Insert { sealed, envelope } => (sealed, envelope),
   };
-  if envelope.is_some() {
-    set_envelope(&txn, box_id, envelope).await?;
-  }
+  let now = now_utc();
+  let env_update = envelope.map(Some);
+  update_box(&txn, box_id, env_update, now).await?;
   let row = items::ActiveModel {
     category_id: Set(box_id),
-    ..columns_of(sealed)
+    item_uid: Set(sealed.item_uid),
+    payload: Set(sealed.payload),
+    created_at: Set(Some(now)),
+    updated_at: Set(Some(now)),
+    ..Default::default()
   };
   let row = row.insert(&txn).await.map_err(unavailable("add item"))?;
   txn.commit().await.map_err(unavailable("commit"))?;
@@ -351,7 +353,7 @@ pub async fn insert(db: &DbPool, user_id: &str, box_id: i32, request: AddItem) -
 }
 
 #[route(POST "/api/boxes/{box_id}/items/{item_id}", with(BodyLimit::max(MAX_BODY)))]
-pub async fn edit_item(cx: &Cx, Json(edit): Json<EditItem>) -> Result<Json<Reply<()>>> {
+pub async fn edit_item(cx: &Cx, Json(edit): Json<EditItem>) -> Result<Json<Reply<Item>>> {
   let user = require_user(cx).await?;
   let change = Change {
     id: *item_id(cx)?,
@@ -359,11 +361,39 @@ pub async fn edit_item(cx: &Cx, Json(edit): Json<EditItem>) -> Result<Json<Reply
     expected_envelope_rev: edit.expected_envelope_rev,
     to: Some(edit.sealed),
   };
-  Ok(Json(apply(db(cx), &user.id, *box_id(cx)?, change).await))
+  Ok(Json(
+    apply_edit(db(cx), &user.id, *box_id(cx)?, change).await,
+  ))
+}
+
+pub async fn apply_edit(db: &DbPool, user_id: &str, box_id: i32, change: Change) -> Reply<Item> {
+  let id = change.id;
+  let txn = db.begin().await.map_err(unavailable("begin"))?;
+  let (current, _) = lock_items(&txn, user_id, box_id).await?;
+  let sealed = match rules::change(&current, change)? {
+    Action::Nothing(item) => return Ok(item),
+    Action::Write(sealed) => sealed,
+    Action::Delete { .. } => return Err(Refusal::Malformed),
+  };
+  let now = now_utc();
+  let row = items::ActiveModel {
+    id: Set(id),
+    item_uid: Set(sealed.item_uid),
+    payload: Set(sealed.payload),
+    updated_at: Set(Some(now)),
+    ..Default::default()
+  };
+  let row = row.update(&txn).await.map_err(unavailable("write item"))?;
+  update_box(&txn, box_id, None, now).await?;
+  txn.commit().await.map_err(unavailable("commit"))?;
+  Ok(item_of(row))
 }
 
 #[route(POST "/api/boxes/{box_id}/items/{item_id}/delete")]
-pub async fn delete_item(cx: &Cx, Json(request): Json<DeleteItem>) -> Result<Json<Reply<()>>> {
+pub async fn delete_item(
+  cx: &Cx,
+  Json(request): Json<DeleteItem>,
+) -> Result<Json<Reply<BoxStamp>>> {
   let user = require_user(cx).await?;
   let change = Change {
     id: *item_id(cx)?,
@@ -371,69 +401,93 @@ pub async fn delete_item(cx: &Cx, Json(request): Json<DeleteItem>) -> Result<Jso
     expected_envelope_rev: request.expected_envelope_rev,
     to: None,
   };
-  Ok(Json(apply(db(cx), &user.id, *box_id(cx)?, change).await))
-}
-
-/// Edit or delete one item.
-pub async fn apply(db: &DbPool, user_id: &str, box_id: i32, change: Change) -> Reply<()> {
-  let id = change.id;
-  let txn = db.begin().await.map_err(unavailable("begin"))?;
-  let current = lock_items(&txn, user_id, box_id).await?;
-  match rules::change(&current, change)? {
-    Action::Nothing => return Ok(()),
-    Action::Write(sealed) => write_item(&txn, id, sealed).await?,
-    Action::Delete { clear_envelope } => {
-      let deleted = items::Entity::delete_by_id(id).exec(&txn).await;
-      deleted.map_err(unavailable("delete item"))?;
-      if clear_envelope {
-        set_envelope(&txn, box_id, None).await?;
-      }
-    }
-  }
-  txn.commit().await.map_err(unavailable("commit"))
-}
-
-#[route(POST "/api/boxes/{box_id}/migrate", with(BodyLimit::max(MAX_BODY)))]
-pub async fn migrate(cx: &Cx, Json(request): Json<Migrate>) -> Result<Json<Reply<()>>> {
-  let user = require_user(cx).await?;
-  let id = *box_id(cx)?;
-  let (envelope, items) = (request.key_envelope, request.items);
   Ok(Json(
-    replace(db(cx), &user.id, id, Why::Migrate, &envelope, items).await,
+    apply_delete(db(cx), &user.id, *box_id(cx)?, change).await,
   ))
 }
 
+pub async fn apply_delete(
+  db: &DbPool,
+  user_id: &str,
+  box_id: i32,
+  change: Change,
+) -> Reply<BoxStamp> {
+  let id = change.id;
+  let txn = db.begin().await.map_err(unavailable("begin"))?;
+  let (current, box_updated) = lock_items(&txn, user_id, box_id).await?;
+  let clear_envelope = match rules::change(&current, change)? {
+    Action::Nothing(_) => {
+      return Ok(BoxStamp {
+        updated_at: box_updated.unwrap_or_else(|| now_utc().timestamp_millis()),
+      });
+    }
+    Action::Delete { clear_envelope } => clear_envelope,
+    Action::Write(_) => return Err(Refusal::Malformed),
+  };
+  items::Entity::delete_by_id(id)
+    .exec(&txn)
+    .await
+    .map_err(unavailable("delete item"))?;
+  let now = now_utc();
+  let env_update = clear_envelope.then_some(None);
+  update_box(&txn, box_id, env_update, now).await?;
+  txn.commit().await.map_err(unavailable("commit"))?;
+  Ok(BoxStamp {
+    updated_at: now.timestamp_millis(),
+  })
+}
+
 #[route(POST "/api/boxes/{box_id}/rekey", with(BodyLimit::max(MAX_BODY)))]
-pub async fn rekey(cx: &Cx, Json(request): Json<Rekey>) -> Result<Json<Reply<()>>> {
+pub async fn rekey(cx: &Cx, Json(request): Json<Rekey>) -> Result<Json<Reply<BoxStamp>>> {
   let user = require_user(cx).await?;
   let id = *box_id(cx)?;
-  let why = Why::Rekey {
-    expected_envelope_rev: request.expected_envelope_rev,
-  };
-  let (envelope, items) = (request.key_envelope, request.items);
   Ok(Json(
-    replace(db(cx), &user.id, id, why, &envelope, items).await,
+    replace(
+      db(cx),
+      &user.id,
+      id,
+      &request.expected_envelope_rev,
+      &request.key_envelope,
+      request.items,
+    )
+    .await,
   ))
 }
 
 /// Replace a box's envelope and the contents of every item in it: all, or nothing.
+/// Individual items keep their `created_at` and `updated_at` timestamps; only the
+/// box's `updated_at` advances.
 pub async fn replace(
   db: &DbPool,
   user_id: &str,
   box_id: i32,
-  why: Why,
+  expected_envelope_rev: &str,
   key_envelope: &str,
   items: Vec<ReplaceItem>,
-) -> Reply<()> {
+) -> Reply<BoxStamp> {
   let txn = db.begin().await.map_err(unavailable("begin"))?;
-  let current = lock_items(&txn, user_id, box_id).await?;
-  let envelope = match rules::replace_all(&current, &why, key_envelope, &items)? {
-    Replace::Nothing => return Ok(()),
+  let (current, box_updated) = lock_items(&txn, user_id, box_id).await?;
+  let envelope = match rules::replace_all(&current, expected_envelope_rev, key_envelope, &items)? {
+    Replace::Nothing => {
+      return Ok(BoxStamp {
+        updated_at: box_updated.unwrap_or_else(|| now_utc().timestamp_millis()),
+      });
+    }
     Replace::All { envelope } => envelope,
   };
-  set_envelope(&txn, box_id, Some(envelope)).await?;
+  let now = now_utc();
+  update_box(&txn, box_id, Some(Some(envelope)), now).await?;
   for item in items {
-    write_item(&txn, item.id, Sealed::V2(item.sealed)).await?;
+    let row = items::ActiveModel {
+      id: Set(item.id),
+      item_uid: Set(item.sealed.item_uid),
+      payload: Set(item.sealed.payload),
+      ..Default::default()
+    };
+    row.update(&txn).await.map_err(unavailable("write item"))?;
   }
-  txn.commit().await.map_err(unavailable("commit"))
+  txn.commit().await.map_err(unavailable("commit"))?;
+  Ok(BoxStamp {
+    updated_at: now.timestamp_millis(),
+  })
 }

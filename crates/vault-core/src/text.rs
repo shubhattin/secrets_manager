@@ -79,9 +79,77 @@ pub fn passkey_strength(passkey: &str) -> Strength {
   }
 }
 
+/// Format an elapsed duration (in milliseconds) in short, human-friendly words
+/// similar to `pretty-ms`: `"just now"`, `"3m ago"`, `"2h 15m ago"`, `"4d ago"`,
+/// `"3mo ago"`, `"1y 2mo ago"`.
+pub fn format_relative_ms(elapsed_ms: i64) -> String {
+  if elapsed_ms < 45_000 {
+    return "just now".to_owned();
+  }
+  let secs = elapsed_ms / 1_000;
+  let mins = secs / 60;
+  if mins < 60 {
+    return format!("{}m ago", mins.max(1));
+  }
+  let hours = mins / 60;
+  let rem_mins = mins % 60;
+  if hours < 24 {
+    return if rem_mins == 0 {
+      format!("{hours}h ago")
+    } else {
+      format!("{hours}h {rem_mins}m ago")
+    };
+  }
+  let days = hours / 24;
+  let rem_hours = hours % 24;
+  if days < 7 {
+    return if rem_hours == 0 {
+      format!("{days}d ago")
+    } else {
+      format!("{days}d {rem_hours}h ago")
+    };
+  }
+  if days < 30 {
+    return format!("{days}d ago");
+  }
+  let months = days / 30;
+  if months < 12 {
+    return format!("{months}mo ago");
+  }
+  let years = days / 365;
+  let rem_months = (days % 365) / 30;
+  if rem_months == 0 {
+    format!("{years}y ago")
+  } else {
+    format!("{years}y {rem_months}mo ago")
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn relative_durations_read_cleanly() {
+    let min = 60_000;
+    let hr = 60 * min;
+    let day = 24 * hr;
+    assert_eq!(format_relative_ms(-5_000), "just now");
+    assert_eq!(format_relative_ms(0), "just now");
+    assert_eq!(format_relative_ms(44_999), "just now");
+    assert_eq!(format_relative_ms(45_000), "1m ago");
+    assert_eq!(format_relative_ms(3 * min), "3m ago");
+    assert_eq!(format_relative_ms(59 * min), "59m ago");
+    assert_eq!(format_relative_ms(2 * hr), "2h ago");
+    assert_eq!(format_relative_ms(2 * hr + 15 * min), "2h 15m ago");
+    assert_eq!(format_relative_ms(23 * hr + 59 * min), "23h 59m ago");
+    assert_eq!(format_relative_ms(day), "1d ago");
+    assert_eq!(format_relative_ms(3 * day + 5 * hr), "3d 5h ago");
+    assert_eq!(format_relative_ms(14 * day), "14d ago");
+    assert_eq!(format_relative_ms(95 * day), "3mo ago");
+    assert_eq!(format_relative_ms(365 * day), "1y ago");
+    assert_eq!(format_relative_ms(430 * day), "1y 2mo ago");
+  }
 
   #[test]
   fn strength_follows_length() {

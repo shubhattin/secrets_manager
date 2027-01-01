@@ -1,9 +1,10 @@
 //! Everything that runs in the browser. Built by the root `build.rs`.
 //!
-//! - [`vault`]: the open box: keys, decrypted items, editing, locking.
+//! - [`vault`]: the open box: keys, decrypted items, editing, locking, sorting.
 //! - [`nav`]: moves between boxes without a page load, so that keys stay in
 //!   memory (they are never written to storage, cookies or URLs).
 //! - [`kdf`]: turns a passkey into a key, in a worker.
+//! - [`time`]: relative durations and browser-local timestamps.
 //! - [`landing`]: the landing page's demo.
 //! - [`net`] / [`dom`]: small wrappers around web-sys.
 //!
@@ -17,6 +18,7 @@ mod kdf;
 mod landing;
 mod nav;
 mod net;
+mod time;
 mod vault;
 
 use dom::{closest, document, listen, window};
@@ -32,7 +34,7 @@ pub fn start() {
   listen(&doc, "click", on_click);
   listen(&doc, "submit", on_submit);
   listen(&doc, "input", on_input);
-  listen(&doc, "change", |e: Event| landing::on_change(&e));
+  listen(&doc, "change", on_change);
   listen(&doc, "keydown", |_: KeyboardEvent| vault::touch());
   listen(&doc, "pointermove", |e: PointerEvent| {
     vault::touch();
@@ -96,7 +98,6 @@ fn on_click(event: MouseEvent) {
     Some("generate") => vault::generate_password(&control),
     Some("delete-item-open") => vault::ask_delete_item(&control),
     Some("rekey-open") => vault::ask_rekey(),
-    Some("upgrade") => vault::upgrade_by_hand(&control),
     Some("close-showcase") => landing::close_showcase(),
     Some("demo-sample") => landing::fill_sample(),
     Some("demo-tamper") => landing::tamper(),
@@ -115,16 +116,26 @@ fn on_submit(event: SubmitEvent) {
   event.prevent_default();
   match kind.as_str() {
     "unlock" => vault::unlock(form),
-    "unlock-strays" => vault::unlock_strays(form),
     "choose-passkey" => vault::choose_passkey(form),
     "save-item" => vault::save_item(form),
     "delete-item" => vault::delete_item(form),
-    "delete-strays" => vault::delete_strays(form),
+    "delete-damaged" => vault::delete_damaged(form),
     "rekey" => vault::rekey(form),
     "in-place" => nav::submit(form),
     "theme" => nav::switch_theme(&form, submitter),
     _ => {}
   }
+}
+
+fn on_change(event: Event) {
+  if let Some(target) = dom::target(&event) {
+    match target.get_attribute("data-sort").as_deref() {
+      Some("boxes") => vault::sort_boxes(),
+      Some("items") => vault::sort_items(),
+      _ => {}
+    }
+  }
+  landing::on_change(&event);
 }
 
 fn on_input(event: Event) {

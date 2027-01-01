@@ -6,32 +6,24 @@ projects `rent_record` and `links_tool` use the same stack and layout.
 
 ## Rules that protect existing data
 
-- **Neither encryption format may change**, nor the existing columns of the two tables
-  (`crates/vault-core/src/crypto.rs` for v1, `crypto/v2.rs` for v2, `src/entities`).
-  Existing rows can only be read this way, and nobody can re-encrypt them without their
-  passkeys. Another format has to live next to these and be told apart on read.
-- `crates/vault-core/tests/legacy.rs` checks v1 against ciphertext written by the old
-  app's own code, `tests/v2.rs` checks v2 against values computed with libsodium. If one
-  fails, the change is wrong, not the fixture.
+- **The encryption format must not change**, nor the encrypted columns of the two
+  tables (`crates/vault-core/src/crypto/v2.rs`, `src/entities`). Existing rows can only
+  be read this way, and nobody can re-encrypt them without their passkeys. Another
+  format has to live next to this one and be told apart on read.
+- `crates/vault-core/tests/v2.rs` checks the format against values computed with
+  libsodium. If one fails, the change is wrong, not the fixture.
 - Passkeys are used exactly as typed: no trimming, no Unicode normalization.
-- v2 ciphertexts are bound to random uids stored with them: `box_uid` (in the envelope,
+- Ciphertexts are bound to random uids stored with them: `box_uid` (in the envelope,
   kept when the passkey changes) and `item_uid`. **Never bind them to `user_id`, `id` or
   anything else** a restore or another auth server could change: everything would be lost.
-- A box is v1 or v2 as a whole (`categories.crypto_version`), and never goes back. Its
-  owner's browser converts it (`vault::upgrade`) once every item is open, through
-  `/migrate`: all items in one transaction, or none. Unasked only if one passkey typed
-  for this box opened all of it, otherwise by a button (`State::upgrade`): v1 can't tell
-  a wrong passkey for certain, and the old ciphertext is gone afterwards.
-- A v2 box has a `key_envelope` exactly as long as it has items: the first item brings
+- A box has a `key_envelope` exactly as long as it has items: the first item brings
   it, deleting the last one clears it. Costs in an envelope are checked on both sides
   (`KdfParams::is_acceptable`); raising the default leaves old envelopes readable.
-- Migrations are idempotent (`IF NOT EXISTS`); their `down` and `migrate fresh`
-  refuse to run, because they would drop the secrets.
-- Writes to items name the revision they are based on (`Sealed::revision`, the IVs or
-  nonce) and are refused when the row has moved on. Changing a passkey replaces the
-  envelope and all items of a box in one transaction, or nothing. Every write to a v2
-  box also names the envelope the tab knows, so a tab from before a passkey change can't
-  add one under the old key (in a v1 box, adding names the items the tab knows).
+- Migrations are idempotent (`IF NOT EXISTS` / `IF EXISTS`); their `down` and
+  `migrate fresh` refuse to run, because they would drop secrets or history.
+- Writes to items name the revision they are based on (`Sealed::revision`, the nonce)
+  and the box's envelope revision, and are refused when either has moved on. Changing
+  a passkey replaces the envelope and all items of a box in one transaction, or nothing.
 - Every write locks its box row first (`lock_items`), then does what
   `features/boxes/rules.rs` decides. Sending the same ciphertext again counts as a
   retry, not as a second write.
@@ -49,7 +41,7 @@ projects `rent_record` and `links_tool` use the same stack and layout.
   included.
 - Whatever waits for a key must not open anything once the box has been locked or left, or
   has another envelope (`State::moved_on`). A key stays with the envelope it came from
-  (`Key::V2`), and writes name that one. Writes of a tab take turns (`vault::turn`).
+  (`Key`), and writes name that one. Writes of a tab take turns (`vault::turn`).
 - Only a clear no from this app means "not saved". Errors of a gateway, timeouts and
   broken answers are `Failure::Unanswered`: the write may have been committed.
 - Locking by itself keeps unsaved typing as encrypted drafts (`Draft`).

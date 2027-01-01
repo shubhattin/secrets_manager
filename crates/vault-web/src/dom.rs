@@ -7,7 +7,7 @@ use wasm_bindgen::convert::FromWasmAbi;
 use wasm_bindgen::prelude::*;
 use web_sys::{
   Document, Element, Event, EventTarget, HtmlDialogElement, HtmlElement, HtmlFormElement,
-  HtmlInputElement, HtmlTemplateElement, HtmlTextAreaElement, Window,
+  HtmlInputElement, HtmlSelectElement, HtmlTemplateElement, HtmlTextAreaElement, Window,
 };
 
 pub fn window() -> Window {
@@ -88,12 +88,14 @@ pub fn show(id: &str, visible: bool) {
   }
 }
 
-/// The value of an input or textarea (empty for anything else).
+/// The value of an input, textarea, or select (empty for anything else).
 pub fn value(field: &Element) -> String {
   if let Some(input) = field.dyn_ref::<HtmlInputElement>() {
     input.value()
   } else if let Some(area) = field.dyn_ref::<HtmlTextAreaElement>() {
     area.value()
+  } else if let Some(select) = field.dyn_ref::<HtmlSelectElement>() {
+    select.value()
   } else {
     String::new()
   }
@@ -104,6 +106,8 @@ pub fn set_value(field: &Element, value: &str) {
     input.set_value(value);
   } else if let Some(area) = field.dyn_ref::<HtmlTextAreaElement>() {
     area.set_value(value);
+  } else if let Some(select) = field.dyn_ref::<HtmlSelectElement>() {
+    select.set_value(value);
   }
 }
 

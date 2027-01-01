@@ -162,7 +162,7 @@ pub async fn landing(cx: &Cx) -> Result<impl View> {
                                     <span class="door-inside">
                                         <span class="door-slip" data-plain=(slip)>(slip)</span>
                                     </span>
-                                    door_leaf(number: number, name: name)
+                                    door_leaf(number: Some(number), name: name)
                                 </label>
                             }
                         </div>

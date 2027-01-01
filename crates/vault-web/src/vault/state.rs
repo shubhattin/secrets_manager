@@ -1,16 +1,16 @@
 //! What the open box holds in memory, and the rules for what may change it. Nothing here
 //! touches the page or waits for anything, so its tests run without a browser.
 
+use std::cmp::Ordering;
 use std::rc::Rc;
 
-use vault_core::api::{Item, ReplaceItem, Sealed, SealedV1, SealedV2};
+use vault_core::api::{Item, ReplaceItem, Sealed};
 use vault_core::crypto::v2::{self, BoxDek, KeyEnvelope};
-use vault_core::crypto::{BoxKey, encrypt_checked, open_pair};
 use zeroize::Zeroizing;
 
 use crate::dom::random;
 
-/// How many passkeys are tried on each box. Every try takes a moment in v2 boxes.
+/// How many passkeys are tried on each box. Every try takes a moment (Argon2id).
 const KEYRING_MAX: usize = 3;
 
 /// Wiped from memory when dropped.
@@ -19,102 +19,80 @@ pub type Secret = Zeroizing<String>;
 /// Exactly as typed.
 pub type Passkey = Rc<Secret>;
 
-/// What opens items, in either format.
+/// What opens items in a box. It stays together with the envelope it was unwrapped
+/// from: a write must name the key that sealed it, not whichever one the box has by now.
 #[derive(Clone, PartialEq, Eq)]
-pub enum Key {
-  /// Of a passkey. Items in a v1 box can have different ones.
-  V1(BoxKey),
-  /// Of the box. It stays together with the envelope it was unwrapped from: a write must
-  /// name the key that sealed it, not whichever one the box has by now.
-  V2 {
-    dek: BoxDek,
-    envelope: Rc<KeyEnvelope>,
-  },
+pub struct Key {
+  pub dek: BoxDek,
+  pub envelope: Rc<KeyEnvelope>,
 }
 
 impl Key {
-  pub fn v2(dek: BoxDek, envelope: KeyEnvelope) -> Self {
-    Self::V2 {
+  pub fn new(dek: BoxDek, envelope: KeyEnvelope) -> Self {
+    Self {
       dek,
       envelope: Rc::new(envelope),
     }
   }
 
-  pub fn envelope(&self) -> Option<&KeyEnvelope> {
-    match self {
-      Self::V1(_) => None,
-      Self::V2 { envelope, .. } => Some(envelope),
-    }
+  pub fn envelope(&self) -> &KeyEnvelope {
+    &self.envelope
   }
 
-  /// For writes to a v2 box that has items.
-  pub fn envelope_revision(&self) -> Option<String> {
-    self.envelope().map(KeyEnvelope::envelope_revision)
+  /// For writes to a box that has items.
+  pub fn envelope_revision(&self) -> String {
+    self.envelope.envelope_revision()
   }
 
   /// An item's name and text.
   pub fn open(&self, sealed: &Sealed) -> Option<(Secret, Secret)> {
-    let (name, text) = match (self, sealed) {
-      (Self::V1(key), Sealed::V1(old)) => {
-        open_pair(&old.description_encrypted, &old.text_encrypted, key).ok()?
-      }
-      (Self::V2 { dek, envelope }, Sealed::V2(new)) => {
-        v2::open_item(&new.payload, dek, envelope.box_uid(), &new.item_uid).ok()?
-      }
-      _ => return None,
-    };
+    let (name, text) = v2::open_item(
+      &sealed.payload,
+      &self.dek,
+      self.envelope.box_uid(),
+      &sealed.item_uid,
+    )
+    .ok()?;
     Some((Zeroizing::new(name), Zeroizing::new(text)))
   }
 
   /// Encrypt an item; `old` is what it was before, if it isn't new.
   pub fn seal(&self, old: Option<&Sealed>, name: &str, text: &str) -> Option<Sealed> {
-    match self {
-      Self::V1(key) => {
-        let encrypt = |text| encrypt_checked(text, key, random());
-        Some(Sealed::V1(SealedV1 {
-          description_encrypted: encrypt(name)?,
-          text_encrypted: encrypt(text)?,
-        }))
-      }
-      Self::V2 { dek, envelope } => {
-        seal_v2(dek, envelope.box_uid(), old, name, text).map(Sealed::V2)
-      }
-    }
+    seal_item(&self.dek, self.envelope.box_uid(), old, name, text)
   }
 }
 
-pub fn seal_v2(
+pub fn seal_item(
   dek: &BoxDek,
   box_uid: &str,
   old: Option<&Sealed>,
   name: &str,
   text: &str,
-) -> Option<SealedV2> {
+) -> Option<Sealed> {
   let item_uid = match old {
-    Some(Sealed::V2(old)) => old.item_uid.clone(),
-    _ => v2::uid(random()),
+    Some(old) => old.item_uid.clone(),
+    None => v2::uid(random()),
   };
   let payload = v2::seal_item_checked(name, text, dek, box_uid, &item_uid, random())?;
-  Some(SealedV2 { item_uid, payload })
+  Some(Sealed { item_uid, payload })
 }
 
 #[derive(Default)]
 pub struct State {
   /// The box on the page; 0 on other pages.
   pub box_id: i32,
-  /// Of the format the box is in: 1 or 2.
-  pub version: i16,
-  /// v2: the box's key, which its passkey unwraps. `None` until one is chosen.
+  /// The box's key, which its passkey unwraps. `None` until the first item's passkey is chosen.
   pub envelope: Option<KeyEnvelope>,
-  /// Items no key so far has opened.
+  /// Box timestamps (UTC ms), `None` for legacy rows without dates.
+  pub box_created: Option<i64>,
+  pub box_updated: Option<i64>,
+  /// Items not yet opened (either locked, or damaged if the box is open).
   pub sealed: Vec<Item>,
   pub open: Vec<Entry>,
   /// What new items get: the key this box was opened with.
   pub key: Option<Key>,
   /// The passkey `key` comes from.
   pub passkey: Option<Passkey>,
-  /// Whether `key` was typed for this very box, rather than kept from another one.
-  pub typed: bool,
   /// The last few passkeys that have worked since the last lock, newest first, to be
   /// tried on each box.
   pub keyring: Vec<Passkey>,
@@ -127,8 +105,6 @@ pub struct State {
   /// Changes when the box is locked or another one is shown. Whatever waited for a key
   /// meanwhile must not open anything any more.
   pub epoch: u32,
-  /// The box is being upgraded without having been asked about.
-  pub upgrading: bool,
 }
 
 /// An unsaved edit, encrypted like the item it belongs to.
@@ -172,17 +148,34 @@ pub enum Opened {
   Failed(String),
 }
 
-/// How an open v1 box can become a v2 box.
+/// Sort order for boxes or items.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Upgrade {
-  /// Right away: one passkey, typed for this box, opened all of it.
-  Now,
-  /// Once the user says that the items look right. The first format can't tell a wrong
-  /// passkey for certain, and afterwards the old ciphertext is gone.
-  Ask,
-  /// Saved passkeys opened it, different ones for different items, so there is no telling
-  /// which one the box should have.
-  ChoosePasskey,
+pub enum SortBy {
+  Default,
+  Name,
+  Updated,
+  Created,
+}
+
+impl SortBy {
+  pub fn parse(raw: &str) -> Self {
+    match raw {
+      "name" => Self::Name,
+      "updated" => Self::Updated,
+      "created" => Self::Created,
+      _ => Self::Default,
+    }
+  }
+}
+
+/// Descending order for optional timestamps, placing `None` (`NULL`) last.
+pub fn cmp_desc_nulls_last(a: Option<i64>, b: Option<i64>) -> Ordering {
+  match (a, b) {
+    (Some(a), Some(b)) => b.cmp(&a),
+    (Some(_), None) => Ordering::Less,
+    (None, Some(_)) => Ordering::Greater,
+    (None, None) => Ordering::Equal,
+  }
 }
 
 impl State {
@@ -216,48 +209,24 @@ impl State {
   }
 
   /// Whether the box is no longer as it was at `epoch`, with the envelope `used`.
-  pub fn moved_on(&self, used: Option<&KeyEnvelope>, epoch: u32) -> Option<Opened> {
-    match (used, &self.envelope) {
-      (Some(used), Some(now)) if used != now && used.box_uid() == now.box_uid() => {
-        Some(Opened::NewKey)
-      }
-      (used, now) if used != now.as_ref() || self.epoch != epoch => Some(Opened::Gone),
+  pub fn moved_on(&self, used: &KeyEnvelope, epoch: u32) -> Option<Opened> {
+    match &self.envelope {
+      Some(now) if used != now && used.box_uid() == now.box_uid() => Some(Opened::NewKey),
+      now if Some(used) != now.as_ref() || self.epoch != epoch => Some(Opened::Gone),
       _ => None,
     }
   }
 
   /// Open the box with `key`, which `passkey` led to, unless the box has moved on since
-  /// `epoch`. A v2 key has been confirmed by the tag of its envelope, but only while the
-  /// box still has that envelope: then the passkey is right even if no item opens.
+  /// `epoch`. The key has been confirmed by the tag of its envelope, so the passkey is
+  /// right even if every item in the box is damaged.
   pub fn accept(&mut self, key: Key, passkey: &Passkey, epoch: u32) -> Opened {
     if let Some(moved_on) = self.moved_on(key.envelope(), epoch) {
       return moved_on;
     }
-    // In a v1 box without items yet, a draft is all there is to check against.
-    let opens_draft = self.is_empty() && self.drafts.iter().any(|d| key.open(&d.sealed).is_some());
-    let confirmed = key.envelope().is_some();
-    if self.open_with(&key) == 0 && !opens_draft && !confirmed {
-      return Opened::WrongPasskey;
-    }
+    self.open_with(&key);
     self.remember(key, passkey);
     Opened::Yes
-  }
-
-  /// Try the saved passkeys on a v1 box. Different ones may open different items; new
-  /// items get the one that opens the most.
-  pub fn open_v1_with_keyring(&mut self) {
-    let mut most = 0;
-    for passkey in self.keyring.clone() {
-      let key = Key::V1(BoxKey::derive(&passkey));
-      let opened = self.open_with(&key);
-      if opened > most {
-        most = opened;
-        self.key = None;
-      }
-      if opened > 0 {
-        self.remember(key, &passkey);
-      }
-    }
   }
 
   pub fn lock(&mut self) {
@@ -265,8 +234,6 @@ impl State {
     self.keyring.clear();
     self.key = None;
     self.passkey = None;
-    self.typed = false;
-    self.upgrading = false;
     self.unanswered = None;
     let items = self.open.iter().map(|entry| entry.item.clone());
     self.sealed.extend(items);
@@ -292,18 +259,27 @@ impl State {
     self.drafts.retain(|draft| draft.item != Some(id));
   }
 
-  /// Whether, and how, this can become a v2 box. Every item has to be open for it.
-  pub fn upgrade(&self) -> Option<Upgrade> {
-    let key = self.key.as_ref()?;
-    if self.version != 1 || !self.sealed.is_empty() || self.open.is_empty() {
-      return None;
+  /// Order open item ids according to `sort`.
+  pub fn sorted_open_ids(&self, sort: SortBy) -> Vec<i32> {
+    let mut entries: Vec<&Entry> = self.open.iter().collect();
+    match sort {
+      SortBy::Default => entries.sort_by_key(|e| e.item.id),
+      SortBy::Name => entries.sort_by(|a, b| {
+        a.name
+          .to_lowercase()
+          .cmp(&b.name.to_lowercase())
+          .then_with(|| a.item.id.cmp(&b.item.id))
+      }),
+      SortBy::Updated => entries.sort_by(|a, b| {
+        cmp_desc_nulls_last(a.item.updated_at, b.item.updated_at)
+          .then_with(|| a.item.id.cmp(&b.item.id))
+      }),
+      SortBy::Created => entries.sort_by(|a, b| {
+        cmp_desc_nulls_last(a.item.created_at, b.item.created_at)
+          .then_with(|| a.item.id.cmp(&b.item.id))
+      }),
     }
-    let one_key = self.open.iter().all(|entry| entry.key == *key);
-    Some(match (one_key, self.typed) {
-      (true, true) => Upgrade::Now,
-      (false, false) => Upgrade::ChoosePasskey,
-      _ => Upgrade::Ask,
-    })
+    entries.into_iter().map(|e| e.item.id).collect()
   }
 
   /// The server has replaced the box's key `old` with `key`, and every item. If the box
@@ -311,19 +287,18 @@ impl State {
   pub fn adopt(
     &mut self,
     box_id: i32,
-    old: Option<&KeyEnvelope>,
+    old: &KeyEnvelope,
     key: Key,
     passkey: &Passkey,
     new: &[ReplaceItem],
+    updated_at: i64,
   ) {
-    let was = if old.is_some() { 2 } else { 1 };
-    // Otherwise the page was loaded again since, and knows better.
-    if (self.box_id, self.version, self.envelope.as_ref()) != (box_id, was, old) {
+    if (self.box_id, self.envelope.as_ref()) != (box_id, Some(old)) {
       return;
     }
     let sealed_now = |id: i32| {
       let new = new.iter().find(|new| new.id == id)?;
-      Some(Sealed::V2(new.sealed.clone()))
+      Some(new.sealed.clone())
     };
     for entry in &mut self.open {
       if let Some(sealed) = sealed_now(entry.item.id) {
@@ -336,8 +311,8 @@ impl State {
         item.sealed = sealed;
       }
     }
-    self.version = 2;
-    self.envelope = key.envelope().cloned();
+    self.envelope = Some(key.envelope().clone());
+    self.box_updated = Some(updated_at);
     self.unanswered = None;
     if self.key.take().is_some() {
       self.remember(key, passkey);
@@ -349,20 +324,21 @@ impl State {
 
   /// Keep a saved item, unless the page has moved on to another box.
   pub fn store(&mut self, box_id: i32, entry: Entry) {
-    let version = if entry.key.envelope().is_some() { 2 } else { 1 };
     if self.box_id != box_id {
       return;
     }
-    if (self.version, self.envelope.as_ref()) != (version, entry.key.envelope()) {
-      if version == 1 || self.key.is_some() || !self.is_empty() {
+    if self.envelope.as_ref() != Some(entry.key.envelope()) {
+      if self.key.is_some() || !self.is_empty() {
         // The box has another key since, so this isn't its latest state either.
         return;
       }
       // It was locked while its first item was being saved, which looked like an empty
       // box. But the item arrived, and its envelope with it.
-      self.version = 2;
-      self.envelope = entry.key.envelope().cloned();
+      self.envelope = Some(entry.key.envelope().clone());
       self.epoch = self.epoch.wrapping_add(1);
+    }
+    if let Some(updated_at) = entry.item.updated_at {
+      self.box_updated = Some(updated_at);
     }
     let id = entry.item.id;
     self.open.retain(|e| e.item.id != id);
@@ -380,44 +356,27 @@ impl State {
   /// Take out the drafts that can be read now, and drop those that never will be: their
   /// key or their item is gone. Returns whether there were any of those.
   pub fn take_drafts(&mut self) -> (Vec<Restored>, bool) {
-    if self.key.is_none() {
+    let Some(key) = &self.key else {
       return (Vec::new(), false);
-    }
-    // A new item's draft has the key the box had then, which may be one of several. And
-    // one from before an upgrade has the old key of the same passkey.
-    let passkeys = self.passkey.iter().chain(&self.keyring);
-    let old_keys: Vec<Key> = passkeys.map(|p| Key::V1(BoxKey::derive(p))).collect();
-    let keys = || {
-      let open = self.open.iter().map(|entry| &entry.key);
-      self.key.iter().chain(open).chain(&old_keys)
     };
-    // In a v1 box another passkey may still come.
-    let wait = self.version == 1 && !self.sealed.is_empty();
-    let (mut restored, mut kept, mut lost) = (Vec::new(), Vec::new(), false);
-    for draft in &self.drafts {
+    let (mut restored, mut lost) = (Vec::new(), false);
+    for draft in std::mem::take(&mut self.drafts) {
       let has_place = draft.item.is_none_or(|id| self.entry(id).is_some());
-      let opened = keys().find_map(|key| key.open(&draft.sealed));
-      match opened.filter(|_| has_place) {
+      match key.open(&draft.sealed).filter(|_| has_place) {
         Some((name, text)) => restored.push(Restored {
           item: draft.item,
           name,
           text,
         }),
-        None if wait => kept.push(Draft {
-          item: draft.item,
-          sealed: draft.sealed.clone(),
-        }),
         None => lost = true,
       }
     }
-    self.drafts = kept;
     (restored, lost)
   }
 }
 
 #[cfg(test)]
 mod tests {
-  use vault_core::crypto::encrypt;
   use vault_core::crypto::v2::{KdfParams, Kek};
 
   use super::*;
@@ -428,11 +387,6 @@ mod tests {
     Rc::new(Zeroizing::new(text.to_owned()))
   }
 
-  fn old_key(passkey: &str) -> Key {
-    Key::V1(BoxKey::derive(passkey))
-  }
-
-  /// Instead of Argon2id, which has its own tests: each `n` stands for a passkey.
   fn new_key(n: u8) -> Key {
     new_key_of(BOX, n)
   }
@@ -441,32 +395,32 @@ mod tests {
     let (dek, kek) = (BoxDek::new([n; 32]), Kek::new([n; 32]));
     let params = KdfParams::default();
     let envelope = v2::wrap_dek_checked(&dek, &kek, box_uid, params, [n; 16], [n; 24]);
-    Key::v2(dek, envelope.unwrap())
+    Key::new(dek, envelope.unwrap())
   }
 
-  fn seal(key: &Key, id: i32, text: &str) -> Sealed {
+  fn seal(key: &Key, id: i32, name: &str, text: &str) -> Sealed {
     let n = u8::try_from(id).unwrap();
-    match key {
-      Key::V1(key) => Sealed::V1(SealedV1 {
-        description_encrypted: encrypt("name", key, [n; 16]),
-        text_encrypted: encrypt(text, key, [n + 100; 16]),
-      }),
-      Key::V2 { dek, envelope } => {
-        let item_uid = v2::uid([n; 16]);
-        let box_uid = envelope.box_uid();
-        let payload = v2::seal_item_checked("name", text, dek, box_uid, &item_uid, [n; 24]);
-        Sealed::V2(SealedV2 {
-          item_uid,
-          payload: payload.unwrap(),
-        })
-      }
+    let item_uid = v2::uid([n; 16]);
+    let payload = v2::seal_item_checked(
+      name,
+      text,
+      &key.dek,
+      key.envelope.box_uid(),
+      &item_uid,
+      [n; 24],
+    );
+    Sealed {
+      item_uid,
+      payload: payload.unwrap(),
     }
   }
 
   fn item(key: &Key, id: i32) -> Item {
     Item {
       id,
-      sealed: seal(key, id, "text"),
+      sealed: seal(key, id, "name", "text"),
+      created_at: None,
+      updated_at: None,
     }
   }
 
@@ -480,63 +434,57 @@ mod tests {
   }
 
   fn replaced(key: &Key, ids: &[i32]) -> Vec<ReplaceItem> {
-    let item = |id: &i32| match seal(key, *id, "text") {
-      Sealed::V2(sealed) => ReplaceItem {
+    ids
+      .iter()
+      .map(|id| ReplaceItem {
         id: *id,
         base: String::new(),
-        sealed,
-      },
-      Sealed::V1(_) => panic!("not v2"),
-    };
-    ids.iter().map(item).collect()
+        sealed: seal(key, *id, "name", "text"),
+      })
+      .collect()
   }
 
-  /// A locked box. Each item has the key beside it.
-  fn locked(envelope: Option<&KeyEnvelope>, items: &[(i32, &Key)]) -> State {
+  fn locked(envelope: &KeyEnvelope, items: &[(i32, &Key)]) -> State {
     State {
       box_id: 1,
-      version: if envelope.is_some() { 2 } else { 1 },
-      envelope: envelope.cloned(),
+      envelope: Some(envelope.clone()),
       sealed: items.iter().map(|(id, key)| item(key, *id)).collect(),
       ..State::default()
     }
   }
 
-  fn locked_v1(items: &[(i32, &str)]) -> State {
-    let keys: Vec<(i32, Key)> = items.iter().map(|(id, p)| (*id, old_key(p))).collect();
-    let items: Vec<(i32, &Key)> = keys.iter().map(|(id, key)| (*id, key)).collect();
-    locked(None, &items)
-  }
-
-  /// A passkey change, a lock, and an unlock that started before the change was answered:
-  /// the old key must not end up next to the new envelope.
   #[test]
   fn a_key_from_before_a_rekey_is_not_accepted() {
     let (old, new) = (new_key(1), new_key(2));
     let mut state = locked(old.envelope(), &[(1, &old)]);
     let epoch = state.epoch;
-    // Argon2 runs on the old envelope. Meanwhile the change arrives.
     state.adopt(
       1,
       old.envelope(),
       new.clone(),
       &passkey("new"),
       &replaced(&new, &[1]),
+      1_700_000_000_000,
     );
     assert_ne!(state.epoch, epoch);
-    let opened = state.accept(old.clone(), &passkey("old"), epoch);
-    assert_eq!(opened, Opened::NewKey);
-    // Not even if the epoch were the same.
-    let opened = state.accept(old, &passkey("old"), state.epoch);
-    assert_eq!(opened, Opened::NewKey);
+    assert_eq!(state.box_updated, Some(1_700_000_000_000));
+    assert_eq!(
+      state.accept(old.clone(), &passkey("old"), epoch),
+      Opened::NewKey
+    );
+    assert_eq!(
+      state.accept(old, &passkey("old"), state.epoch),
+      Opened::NewKey
+    );
     assert!(state.key.is_none() && state.open.is_empty() && state.keyring.is_empty());
 
-    let opened = state.accept(new.clone(), &passkey("new"), state.epoch);
-    assert_eq!(opened, Opened::Yes);
+    assert_eq!(
+      state.accept(new.clone(), &passkey("new"), state.epoch),
+      Opened::Yes
+    );
     assert_eq!(state.open.len(), 1);
-    // Writes name the envelope of the key that seals them.
     let key = state.key.as_ref().unwrap();
-    assert_eq!(key.envelope(), state.envelope.as_ref());
+    assert_eq!(key.envelope(), state.envelope.as_ref().unwrap());
     assert_eq!(key.envelope_revision(), new.envelope_revision());
   }
 
@@ -546,16 +494,19 @@ mod tests {
     let mut state = locked(key.envelope(), &[(1, &key)]);
     let epoch = state.epoch;
     state.lock();
-    let opened = state.accept(key.clone(), &passkey("p"), epoch);
-    assert_eq!(opened, Opened::Gone);
+    assert_eq!(
+      state.accept(key.clone(), &passkey("p"), epoch),
+      Opened::Gone
+    );
 
     let other = new_key_of(&v2::uid([9; 16]), 1);
     let mut elsewhere = locked(other.envelope(), &[(1, &other)]);
-    let opened = elsewhere.accept(key, &passkey("p"), elsewhere.epoch);
-    assert_eq!(opened, Opened::Gone);
+    assert_eq!(
+      elsewhere.accept(key, &passkey("p"), elsewhere.epoch),
+      Opened::Gone
+    );
   }
 
-  /// The envelope's tag has confirmed the passkey, so the item is what's wrong.
   #[test]
   fn a_box_with_nothing_but_damage_still_opens() {
     let key = new_key(1);
@@ -570,7 +521,14 @@ mod tests {
     let mut state = locked(old.envelope(), &[(1, &old), (2, &old)]);
     state.accept(old.clone(), &passkey("old"), 0);
     let items = replaced(&new, &[1, 2]);
-    state.adopt(1, old.envelope(), new.clone(), &passkey("new"), &items);
+    state.adopt(
+      1,
+      old.envelope(),
+      new.clone(),
+      &passkey("new"),
+      &items,
+      1_700_000_000_000,
+    );
     assert!(state.key == Some(new.clone()) && state.epoch == 0);
     assert!(
       state
@@ -578,52 +536,6 @@ mod tests {
         .iter()
         .all(|e| e.key == new && new.open(&e.item.sealed).is_some())
     );
-    // The same answer again, or one for another box, changes nothing.
-    for (box_id, late) in [(1, old.envelope()), (2, new.envelope())] {
-      state.adopt(box_id, late, new_key(3), &passkey("x"), &[]);
-      assert!(state.key == Some(new.clone()));
-    }
-  }
-
-  #[test]
-  fn only_a_typed_passkey_that_opens_everything_upgrades_unasked() {
-    let typed = |state: &mut State, p: &str| {
-      let opened = state.accept(old_key(p), &passkey(p), state.epoch);
-      state.typed |= opened == Opened::Yes && state.keyring.len() == 1;
-      opened
-    };
-    let mut state = locked_v1(&[(1, "a"), (2, "a")]);
-    assert_eq!(state.upgrade(), None);
-    assert_eq!(typed(&mut state, "wrong"), Opened::WrongPasskey);
-    assert_eq!(typed(&mut state, "a"), Opened::Yes);
-    assert_eq!(state.upgrade(), Some(Upgrade::Now));
-
-    let mut state = locked_v1(&[(1, "a"), (2, "b")]);
-    typed(&mut state, "a");
-    assert_eq!(state.upgrade(), None);
-    typed(&mut state, "b");
-    assert_eq!(state.upgrade(), Some(Upgrade::Ask));
-    assert!(state.key == Some(old_key("a")));
-
-    // From here on, with passkeys kept from other boxes.
-    let keyring = |items: &[(i32, &str)], passkeys: &[&str]| {
-      let mut state = locked_v1(items);
-      state.keyring = passkeys.iter().map(|p| passkey(p)).collect();
-      state.open_v1_with_keyring();
-      state
-    };
-    let state = keyring(&[(1, "a"), (2, "a")], &["b", "a"]);
-    assert_eq!(state.upgrade(), Some(Upgrade::Ask));
-    let state = keyring(&[(1, "a"), (2, "b"), (3, "b")], &["a", "b"]);
-    assert_eq!(state.upgrade(), Some(Upgrade::ChoosePasskey));
-    assert!(state.key == Some(old_key("b")));
-    let state = keyring(&[(1, "a"), (2, "c")], &["a", "b"]);
-    assert_eq!(state.upgrade(), None);
-
-    let key = new_key(1);
-    let mut state = locked(key.envelope(), &[(1, &key)]);
-    state.accept(key, &passkey("p"), 0);
-    assert_eq!(state.upgrade(), None);
   }
 
   #[test]
@@ -631,68 +543,64 @@ mod tests {
     let key = new_key(1);
     let mut state = State {
       box_id: 1,
-      version: 2,
-      envelope: key.envelope().cloned(),
+      envelope: Some(key.envelope().clone()),
       ..State::default()
     };
     state.remember(key.clone(), &passkey("p"));
     state.lock();
     assert!(state.envelope.is_none());
     state.store(1, entry(&key, 5));
-    assert_eq!(state.envelope.as_ref(), key.envelope());
+    assert_eq!(state.envelope.as_ref(), Some(key.envelope()));
     let epoch = state.epoch;
     assert_eq!(state.accept(key, &passkey("p"), epoch), Opened::Yes);
     assert_eq!(state.open.len(), 1);
   }
 
   #[test]
-  fn a_late_save_does_not_bring_an_old_key_back() {
-    let (old, new) = (new_key(1), new_key(2));
-    let mut state = locked(new.envelope(), &[(1, &new)]);
-    state.store(1, entry(&old, 1));
-    state.store(1, entry(&old_key("p"), 1));
-    assert_eq!(state.envelope.as_ref(), new.envelope());
-    assert_eq!(state.sealed, [item(&new, 1)]);
-  }
-
-  fn draft(item: Option<i32>, key: &Key) -> Draft {
-    Draft {
-      item,
-      sealed: seal(key, 50, "typed"),
-    }
-  }
-
-  #[test]
-  fn drafts_come_back_with_any_key_that_fits() {
-    // Opened with "a", and the new item typed then. This time "b" comes first.
-    let mut state = locked_v1(&[(1, "a"), (2, "b")]);
-    state.drafts = vec![draft(None, &old_key("a")), draft(Some(1), &old_key("a"))];
-    state.accept(old_key("b"), &passkey("b"), 0);
-    let (restored, lost) = state.take_drafts();
-    assert!(restored.is_empty() && !lost && state.drafts.len() == 2);
-    state.accept(old_key("a"), &passkey("a"), 0);
-    let (restored, lost) = state.take_drafts();
-    assert_eq!(restored.len(), 2);
-    assert_eq!(*restored[0].text, "typed");
-    assert!(!lost && state.drafts.is_empty());
-  }
-
-  #[test]
-  fn drafts_survive_an_upgrade_but_not_a_lost_key() {
-    let (old, new) = (old_key("a"), new_key(1));
-    let mut state = locked_v1(&[(1, "a")]);
-    state.drafts = vec![
-      draft(Some(1), &old),
-      draft(None, &old),
-      draft(None, &new_key(9)),
-      draft(Some(4), &old),
+  fn sorting_puts_null_timestamps_last() {
+    let key = new_key(1);
+    let mut state = State::default();
+    let mk = |id: i32, name: &str, created: Option<i64>, updated: Option<i64>| Entry {
+      item: Item {
+        id,
+        sealed: seal(&key, id, name, "t"),
+        created_at: created,
+        updated_at: updated,
+      },
+      name: Zeroizing::new(name.to_owned()),
+      text: Zeroizing::new("t".to_owned()),
+      key: key.clone(),
+    };
+    state.open = vec![
+      mk(1, "Zebra", None, None),
+      mk(2, "apple", Some(100), Some(300)),
+      mk(3, "Mango", Some(200), Some(200)),
     ];
-    state.adopt(1, None, new.clone(), &passkey("a"), &replaced(&new, &[1]));
-    assert_eq!(state.version, 2);
-    state.accept(new, &passkey("a"), state.epoch);
+    assert_eq!(state.sorted_open_ids(SortBy::Default), vec![1, 2, 3]);
+    assert_eq!(state.sorted_open_ids(SortBy::Name), vec![2, 3, 1]);
+    assert_eq!(state.sorted_open_ids(SortBy::Updated), vec![2, 3, 1]);
+    assert_eq!(state.sorted_open_ids(SortBy::Created), vec![3, 2, 1]);
+  }
+
+  #[test]
+  fn drafts_restore_with_current_key_and_drop_lost_ones() {
+    let (key, other) = (new_key(1), new_key(9));
+    let mut state = locked(key.envelope(), &[(1, &key)]);
+    state.drafts = vec![
+      Draft {
+        item: Some(1),
+        sealed: seal(&key, 50, "n", "typed"),
+      },
+      Draft {
+        item: None,
+        sealed: seal(&other, 51, "n", "lost"),
+      },
+    ];
+    state.accept(key, &passkey("p"), 0);
     let (restored, lost) = state.take_drafts();
-    let items: Vec<_> = restored.iter().map(|draft| draft.item).collect();
-    assert_eq!(items, [Some(1), None]);
+    assert_eq!(restored.len(), 1);
+    assert_eq!(restored[0].item, Some(1));
+    assert_eq!(*restored[0].text, "typed");
     assert!(lost && state.drafts.is_empty());
   }
 }

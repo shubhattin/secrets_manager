@@ -1,7 +1,7 @@
 //! `/vault` and `/vault/{box_id}`.
 //!
 //! The box page carries the encrypted items in `data-items`, and what belongs to them
-//! (`data-crypto-version`, `data-key-envelope`). `crates/vault-web`
+//! (`data-key-envelope`, `data-created-ms`, `data-updated-ms`). `crates/vault-web`
 //! decrypts them, switches `#box`'s `data-state` (`locked`, `new`, `open`; the
 //! `.when-*` classes show the matching parts) and fills copies of the
 //! `<template>`s here, so all markup stays in this file. It finds things by the
@@ -18,7 +18,7 @@ use vault_core::text::BOX_NAME_MAX;
 
 use crate::components::button::{ButtonSize, ButtonVariant, button};
 use crate::components::door::door_leaf;
-use crate::components::floating::FloatingAlign;
+use crate::components::floating::{FloatingAlign, FloatingAnchor, FloatingSide, floating_variants};
 use crate::components::header::site_header;
 use crate::components::icon::icon;
 use crate::components::input::input;
@@ -141,6 +141,17 @@ pub async fn wall_page(
                     }
                 )
             }
+            if boxes.len() > 1 {
+                <select
+                    aria-label="Sort boxes"
+                    data-sort="boxes"
+                    class="select-field h-10"
+                >
+                    <option value="name">"Name (A–Z)"</option>
+                    <option value="updated">"Recently updated"</option>
+                    <option value="created">"Newest created"</option>
+                </select>
+            }
             if !boxes.is_empty() {
                 button(
                     size: ButtonSize::Lg,
@@ -184,7 +195,15 @@ pub async fn wall_page(
         } else {
             <ul id="wall" class="wall wall-large mt-8">
                 for b in boxes {
-                    <li data-name=(&b.name)>
+                    <li
+                        data-name=(&b.name)
+                        if let Some(ms) = b.created_at {
+                            data-created-ms=(ms)
+                        }
+                        if let Some(ms) = b.updated_at {
+                            data-updated-ms=(ms)
+                        }
+                    >
                         <a
                             href=(format!("/vault/{}", b.id))
                             class="door"
@@ -193,9 +212,13 @@ pub async fn wall_page(
                         >
                             <span class="door-inside"></span>
                             door_leaf(
-                                number: b.id,
                                 name: &b.name,
-                                <span class="door-count">(count_label(b.items))</span>
+                                <span class="door-meta">
+                                    <span class="door-count">(count_label(b.items))</span>
+                                    if let Some(ms) = b.updated_at {
+                                        <span class="door-time" data-ts-ms=(ms)></span>
+                                    }
+                                </span>
                             )
                         </a>
                     </li>
@@ -258,8 +281,8 @@ pub async fn box_page(
                                 aria-current="page"
                             }
                         >
-                            <span class="rail-number">(b.id)</span>
-                            <span class="truncate">(&b.name)</span>
+                            <span class="min-w-0 flex-1 truncate">(&b.name)</span>
+                            <span class="rail-count">(b.items)</span>
                         </a>
                     </li>
                 }
@@ -268,9 +291,14 @@ pub async fn box_page(
         <section
             id="box"
             data-box-id=(id)
-            data-crypto-version=(contents.version)
             if let Some(envelope) = &contents.key_envelope {
                 data-key-envelope=(envelope)
+            }
+            if let Some(ms) = contents.created_at {
+                data-created-ms=(ms)
+            }
+            if let Some(ms) = contents.updated_at {
+                data-updated-ms=(ms)
             }
             data-items=(json)
             data-state=(state)
@@ -292,14 +320,94 @@ pub async fn box_page(
 #[component]
 async fn box_header(cx: &Cx, id: i32, name: &str) -> Result<impl View> {
   let menu = "box-menu";
+  let info = "box-info";
+  let weak_tip = "weak-passkey-tip";
   let item = "menu-item";
   Ok(view! {
-    <div class="mb-8 flex items-start gap-4">
-        <span class="door-plate mt-1.5 shrink-0">(id)</span>
+    <div class="mb-8 flex items-start gap-3">
         <h1 class="min-w-0 flex-1 font-display text-2xl break-words sm:text-3xl">
             (name)
         </h1>
-        <div class="flex shrink-0 items-center gap-2">
+        <div class="flex shrink-0 items-center gap-1.5">
+            <span id="weak-passkey" hidden="">
+                popover(
+                    popover_trigger(
+                        target: weak_tip,
+                        attrs: attributes! {
+                            aria-label="Weak passkey warning"
+                            class="icon-button tip-trigger text-warn"
+                            data-tip="Weak passkey — use “Change passkey” in the menu for a stronger one."
+                        },
+                        icon(
+                            data: iconify_icon!("lucide:triangle-alert"),
+                            attrs: attributes! { class="size-4" }
+                        )
+                    )
+                    popover_content(
+                        id: weak_tip,
+                        align: FloatingAlign::End,
+                        attrs: attributes! { class="[&]:w-64 [&]:p-3" },
+                        <p class="text-xs leading-relaxed text-muted-foreground">
+                            <span class="font-medium text-foreground">
+                                "Weak passkey. "
+                            </span>
+                            "Use “Change passkey” in the box menu for a stronger one."
+                        </p>
+                    )
+                )
+            </span>
+            popover(
+                popover_trigger(
+                    target: info,
+                    attrs: attributes! {
+                        aria-label="Box info"
+                        title="Box info"
+                        class="icon-button"
+                    },
+                    icon(
+                        data: iconify_icon!("lucide:info"),
+                        attrs: attributes! { class="size-4" }
+                    )
+                )
+                popover_content(
+                    id: info,
+                    align: FloatingAlign::End,
+                    attrs: attributes! { class="[&]:w-72 [&]:p-4" },
+                    <h2
+                        class="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+                    >
+                        "Box details"
+                    </h2>
+                    <dl class="info-list mt-3">
+                        <div class="info-row">
+                            <dt>"Box ID"</dt>
+                            <dd class="font-mono">(format!("#{id}"))</dd>
+                        </div>
+                        <div class="info-row">
+                            <dt>"Items"</dt>
+                            <dd data-info-items="">"—"</dd>
+                        </div>
+                        <div class="info-row">
+                            <dt>"Encryption"</dt>
+                            <dd>
+                                <span>"Argon2id + XChaCha20-Poly1305"</span>
+                                <span
+                                    data-info-kdf=""
+                                    class="block font-mono text-[0.7rem] text-muted-foreground"
+                                ></span>
+                            </dd>
+                        </div>
+                        <div class="info-row">
+                            <dt>"Created"</dt>
+                            <dd data-info-created="">"Not recorded"</dd>
+                        </div>
+                        <div class="info-row">
+                            <dt>"Modified"</dt>
+                            <dd data-info-updated="">"Not recorded"</dd>
+                        </div>
+                    </dl>
+                )
+            )
             <span class="when-open">
                 button(
                     variant: ButtonVariant::Outline,
@@ -427,18 +535,24 @@ async fn open_panel(cx: &Cx) -> Result<impl View> {
     <div class="flex flex-wrap items-center gap-3">
         <div
             id="item-tools"
-            class="flex flex-1 items-center gap-3 max-sm:order-last max-sm:basis-full"
+            class="flex flex-1 flex-wrap items-center gap-2.5 max-sm:order-last max-sm:basis-full"
         >
             input(
                 attrs: attributes! {
                     type="search"
-                    class="h-10 sm:max-w-64"
+                    class="h-10 sm:max-w-56"
                     placeholder="Find an item"
                     aria-label="Find an item"
                     autocomplete="off"
                     data-filter="items"
                 }
             )
+            <select aria-label="Sort items" data-sort="items" class="select-field h-10">
+                <option value="default">"Oldest first"</option>
+                <option value="name">"Name (A–Z)"</option>
+                <option value="updated">"Recently updated"</option>
+                <option value="created">"Newest created"</option>
+            </select>
             button(
                 variant: ButtonVariant::Ghost,
                 size: ButtonSize::Lg,
@@ -456,43 +570,6 @@ async fn open_panel(cx: &Cx) -> Result<impl View> {
             "Add item"
         )
     </div>
-    <p
-        id="weak-passkey"
-        class="mt-4 flex items-center gap-2 text-sm text-muted-foreground"
-        hidden=""
-    >
-        icon(
-            data: iconify_icon!("lucide:triangle-alert"),
-            attrs: attributes! { class="size-4 shrink-0 text-warn" }
-        )
-        "This box's passkey is easy to guess. “Change passkey” in the box menu gives it a better one."
-    </p>
-    <div
-        id="upgrade"
-        class="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm"
-        hidden=""
-    >
-        icon(
-            data: iconify_icon!("lucide:shield-check"),
-            attrs: attributes! { class="size-4 shrink-0 text-primary" }
-        )
-        <div
-            id="upgrade-ask"
-            class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3"
-        >
-            <p class="min-w-60 flex-1">
-                "All items are open. If their names look right, upgrade this box to v2 encryption. From then on all of it opens with the passkey the box was opened with."
-            </p>
-            button(
-                variant: ButtonVariant::Outline,
-                attrs: attributes! { type="button" data-act="upgrade" },
-                "Upgrade this box"
-            )
-        </div>
-        <p id="upgrade-choose" class="min-w-60 flex-1" hidden="">
-            "Saved passkeys opened this box, and its items don't all have the same one. To upgrade it to v2 encryption, lock it, then open it with the passkey all of it should have."
-        </p>
-    </div>
     <div id="new-item"></div>
     <ul id="items" class="mt-6 flex flex-col gap-3"></ul>
     <p id="items-empty" class="mt-6 text-muted-foreground" hidden="">
@@ -501,35 +578,6 @@ async fn open_panel(cx: &Cx) -> Result<impl View> {
     <p id="items-none" class="mt-6 text-muted-foreground" hidden="">
         "No item has that in its name."
     </p>
-    <form
-        id="strays"
-        data-submit="unlock-strays"
-        class="panel mt-10 max-w-md"
-        hidden=""
-    >
-        <div>
-            <h2 class="font-display text-xl" data-title=""></h2>
-            <p class="mt-1.5 text-sm text-muted-foreground">
-                "Saved with a different passkey than the one you just used. They're safe: enter their passkey to open them too."
-            </p>
-            <p class="mt-1.5 text-sm text-muted-foreground">
-                "This box can get stronger encryption once every item in it is open, or the rest are deleted. From then on all of it opens with the passkey you opened the box with."
-            </p>
-        </div>
-        passkey_field(id: "passkey-strays", title: "Their passkey")
-        <p data-error="" class="alert" role="alert" hidden=""></p>
-        button(
-            variant: ButtonVariant::Outline,
-            attrs: attributes! { type="submit" class="h-11 w-full" },
-            "Open these items"
-        )
-        <button
-            (opens(cx, "delete-strays"))
-            class="cursor-pointer self-start rounded-md text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        >
-            "Lost their passkey? Delete them"
-        </button>
-    </form>
     <div id="damaged" class="panel mt-10 max-w-md" hidden="">
         <div>
             <h2 class="font-display text-xl" data-title=""></h2>
@@ -538,7 +586,7 @@ async fn open_panel(cx: &Cx) -> Result<impl View> {
             </p>
         </div>
         <button
-            (opens(cx, "delete-strays"))
+            (opens(cx, "delete-damaged"))
             class="cursor-pointer self-start rounded-md text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
             "Delete what can't be read"
@@ -628,19 +676,19 @@ async fn box_dialogs(cx: &Cx, id: i32, name: &str, items: usize) -> Result<impl 
         </form>
     )
     modal(
-        id: "delete-strays",
-        title: "Delete locked items",
-        <form data-submit="delete-strays" class="mt-3 flex flex-col gap-6">
+        id: "delete-damaged",
+        title: "Delete unreadable items",
+        <form data-submit="delete-damaged" class="mt-3 flex flex-col gap-6">
             <p class="text-muted-foreground">
-                "This deletes every item in this box that is still locked. You haven't seen what's in them, and it can't be undone."
+                "This deletes every item in this box that can't be read. You haven't seen what's in them, and it can't be undone."
             </p>
             <p data-error="" class="alert" role="alert" hidden=""></p>
             <div class="flex justify-end gap-2">
-                modal_cancel(id: "delete-strays")
+                modal_cancel(id: "delete-damaged")
                 button(
                     variant: ButtonVariant::Destructive,
                     attrs: attributes! { type="submit" },
-                    "Delete locked items"
+                    "Delete unreadable items"
                 )
             </div>
         </form>
@@ -683,6 +731,51 @@ async fn templates(cx: &Cx) -> Result<impl View> {
                     )
                     <span data-name="" class="min-w-0 font-medium break-words"></span>
                 </button>
+                <span
+                    data-rel-time=""
+                    class="hidden shrink-0 font-mono text-xs text-muted-foreground sm:inline"
+                    hidden=""
+                ></span>
+                <div class="group/popover contents">
+                    <button
+                        type="button"
+                        data-item-info-btn=""
+                        class="icon-button tip-trigger size-8"
+                        aria-label="Item info"
+                    >
+                        icon(
+                            data: iconify_icon!("lucide:info"),
+                            attrs: attributes! { class="size-3.5" }
+                        )
+                    </button>
+                    <div
+                        data-item-info-pop=""
+                        popover="auto"
+                        class=(topcoat::view::class!(
+                            floating_variants(
+                                FloatingAnchor::Invoker,
+                                FloatingSide::Bottom,
+                                FloatingAlign::End,
+                            ),
+                            "w-64 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-sm outline-none",
+                        ))
+                    >
+                        <dl class="info-list">
+                            <div class="info-row">
+                                <dt>"Item ID"</dt>
+                                <dd data-item-id="" class="font-mono"></dd>
+                            </div>
+                            <div class="info-row">
+                                <dt>"Created"</dt>
+                                <dd data-item-created="">"Not recorded"</dd>
+                            </div>
+                            <div class="info-row">
+                                <dt>"Modified"</dt>
+                                <dd data-item-updated="">"Not recorded"</dd>
+                            </div>
+                        </dl>
+                    </div>
+                </div>
                 <button
                     type="button"
                     data-act="copy-item"
