@@ -496,11 +496,23 @@
     width: 100%;
     margin-top: auto;
   }
-  .door-count {
+  .door-meta {
+    display: flex;
     flex: 1;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+  }
+  .door-count {
     font-family: var(--font-mono);
     font-size: 0.72rem;
     opacity: 0.78;
+    letter-spacing: 0.01em;
+  }
+  .door-time {
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    opacity: 0.6;
     letter-spacing: 0.01em;
   }
 
@@ -812,9 +824,59 @@
       focus-visible:ring-inset aria-[current=page]:bg-accent aria-[current=page]:font-medium
       aria-[current=page]:text-accent-foreground;
   }
-  .rail-number {
-    @apply min-w-8 shrink-0 text-right font-mono text-xs font-medium text-muted-foreground
-      tabular-nums;
+  .rail-count {
+    @apply shrink-0 font-mono text-xs text-muted-foreground/80 tabular-nums;
+  }
+
+  .select-field {
+    @apply cursor-pointer rounded-lg border border-border bg-input/70 px-3 text-sm text-foreground
+      transition-[box-shadow,border-color,background-color] outline-none hover:border-foreground/22
+      focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/35
+      dark:bg-input/45;
+  }
+
+  .info-list {
+    @apply flex flex-col gap-2.5 text-xs;
+  }
+  .info-row {
+    @apply flex flex-col gap-0.5;
+  }
+  .info-row dt {
+    @apply font-medium text-muted-foreground;
+  }
+  .info-row dd {
+    @apply text-foreground break-words;
+  }
+
+  /* Lightweight CSS hover/focus tooltip (CSP-safe, no inline styles). */
+  .tip-trigger {
+    position: relative;
+  }
+  .tip-trigger[data-tip]:hover::after,
+  .tip-trigger[data-tip]:focus-visible::after {
+    content: attr(data-tip);
+    position: absolute;
+    right: 0;
+    top: calc(100% + 0.45rem);
+    z-index: 60;
+    width: max-content;
+    max-width: 17rem;
+    padding: 0.45rem 0.65rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--border);
+    background: var(--popover);
+    color: var(--popover-foreground);
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+    font-weight: 400;
+    line-height: 1.4;
+    text-align: left;
+    white-space: pre-line;
+    box-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.35);
+    pointer-events: none;
+  }
+  .group\/popover:has(:popover-open) .tip-trigger::after {
+    display: none;
   }
 
   .item {

@@ -43,6 +43,7 @@ features = [
     "HtmlElement",
     "HtmlFormElement",
     "HtmlInputElement",
+    "HtmlSelectElement",
     "HtmlTemplateElement",
     "HtmlTextAreaElement",
     "IntersectionObserver",

@@ -20,18 +20,12 @@ Sign-in goes through the shared auth server (`PUBLIC_BETTER_AUTH_URL`, repo
   them unnoticed, and short contents are padded to the same length.
 - What's stored can't prove that it is the latest: whoever can write to the database could
   put back an older version of an item, or of a whole box, and it would open.
-- Box names are stored as plain text, and the number of items per box is visible.
+- Box names, item counts, and optional `created_at` / `updated_at` timestamps are
+  stored as plain metadata.
 - The passkey is never sent or stored. Forgotten means lost. Browsers may still
   offer to remember it like any password; decline if you don't want that.
 - Argon2id makes guessing passkeys expensive for someone holding the database, not
   impossible. New passkeys need 8 characters; four or more random words hold up best.
-
-Boxes from before this format (AES-256-CBC, key = one unsalted SHA-256 of the passkey)
-stay readable. The browser converts each one, all items at once, when one passkey typed
-for it opens everything in it. If it took several, or ones kept from other boxes, it asks
-first: the old format can't always tell a wrong passkey. Until a box is converted the old
-limits apply to it: fast guessing, and no protection against tampering. Backups from
-before the conversion keep them for good.
 
 #### Running locally
 

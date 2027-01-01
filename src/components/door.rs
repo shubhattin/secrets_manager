@@ -30,20 +30,22 @@ pub async fn brand_mark(cx: &Cx, #[default("size-8")] size: &str) -> Result<impl
 })
 }
 
-/// The leaf of a door: a front with a number plate, a name and a lock, and a
+/// The leaf of a door: a front with an optional number plate, a name and a lock, and a
 /// blank back that shows once it has swung open. Goes inside a `.door` element,
 /// after whatever is behind it.
 #[component]
 pub async fn door_leaf(
   cx: &Cx,
-  number: i32,
+  #[default] number: Option<i32>,
   name: &str,
   #[default] child: Child<'_>,
 ) -> Result<impl View> {
   Ok(view! {
     <span class="door-leaf">
         <span class="door-front">
-            <span class="door-plate">(number)</span>
+            if let Some(number) = number {
+                <span class="door-plate">(number)</span>
+            }
             <span class="door-name">(name)</span>
             <span class="door-foot">
                 (child)

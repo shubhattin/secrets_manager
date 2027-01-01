@@ -346,14 +346,15 @@ fn malformed_payloads_are_refused() {
   }
 }
 
-/// A row's format shows in its contents alone.
+/// Legacy `iv-ciphertext` strings (which always contain `-`) are refused as malformed.
 #[test]
-fn the_two_formats_are_never_confused() {
-  let old = vault_core::crypto::BoxKey::derive("k");
-  let old = vault_core::crypto::encrypt("x", &old, [1; 16]);
-  let new = item("a", "b");
-  assert!(vault_core::crypto::is_well_formed(&old) && !is_well_formed_payload(&old));
-  assert!(is_well_formed_payload(&new) && !vault_core::crypto::is_well_formed(&new));
+fn legacy_shaped_strings_are_refused() {
+  let fake_v1 = format!("{}-{}", STANDARD.encode([1; 16]), STANDARD.encode([2; 32]));
+  assert!(!is_well_formed_payload(&fake_v1));
+  assert_eq!(
+    open_item(&fake_v1, &dek(), BOX, UID),
+    Err(DecryptError::Malformed)
+  );
 }
 
 #[test]
