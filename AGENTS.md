@@ -58,6 +58,10 @@ projects `rent_record` and `links_tool` use the same stack and layout.
   writes nothing with that key, and a new passkey needs every item readable). Drafts
   are sealed again for the new key (`State::reseal_drafts`). File inputs have no
   `name` either.
+- A key file from before the box's latest passkey can still open an item restored from
+  a backup (`State::key_file_stale`). What it can't read may be newer, not damaged, so
+  nothing may be deleted then. And no key file is written for a box opened with one: the
+  old key next to today's revision would pass for a current file.
 - The export (`vault-web/src/export.rs`) decrypts only in memory and seals each box
   before it goes into the zip; its keys and typed passkeys go on close, lock, and save.
   Locking waits for nothing it holds (`export::holds_secrets`).

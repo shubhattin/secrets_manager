@@ -1139,6 +1139,9 @@
   .key-notice[data-variant='recovered'] {
     --tone: var(--ok);
   }
+  .key-notice[data-variant='outdated'] {
+    --tone: var(--warn);
+  }
   /* On a phone the buttons go below the text rather than squeeze it. */
   .key-notice > p {
     flex: 1 1 14rem;
@@ -1151,12 +1154,13 @@
     color: var(--tone);
     background: color-mix(in oklab, var(--tone) 13%, transparent);
   }
-  .key-notice :is(.kv-new, .kv-stale, .kv-recovered) {
+  .key-notice :is(.kv-new, .kv-stale, .kv-recovered, .kv-outdated) {
     display: none;
   }
   .key-notice[data-variant='new'] .kv-new,
   .key-notice[data-variant='stale'] .kv-stale,
-  .key-notice[data-variant='recovered'] .kv-recovered {
+  .key-notice[data-variant='recovered'] .kv-recovered,
+  .key-notice[data-variant='outdated'] .kv-outdated {
     display: revert;
   }
   .key-notice[data-variant='new'] button.kv-new,
@@ -1197,6 +1201,13 @@
   /* The file input itself takes the keyboard (Enter or Space opens the picker). */
   .key-file-alt:has(#key-file-input:focus-visible) .key-file-pick {
     @apply text-foreground ring-[3px] ring-ring/50;
+  }
+
+  /* An outdated key file can't tell damaged items from newer ones: nothing to delete. */
+  #box:not([data-stale-key]) .stale-key-note,
+  #box[data-stale-key] .damaged-note,
+  #box[data-stale-key] #damaged [command] {
+    display: none;
   }
 
   /* Opened with a key file: nothing can be changed until there's a new passkey. */

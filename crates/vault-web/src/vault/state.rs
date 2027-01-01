@@ -389,6 +389,8 @@ impl State {
     self.unanswered = None;
     self.key_file_stale = false;
     if self.key.take().is_some() {
+      // Items still sealed now open, if the new key is theirs.
+      self.open_with(&key);
       self.remember(key, passkey);
     } else {
       // Someone may be opening it right now, with the key that is no more.
@@ -733,6 +735,23 @@ mod tests {
     assert!(state.key_file_stale);
     state.lock();
     assert!(!state.key_file_stale);
+  }
+
+  #[test]
+  fn a_rekey_opens_items_that_only_its_new_key_opens() {
+    let (key, new, other) = (new_key(1), new_key(2), new_key(7));
+    let mut state = locked(key.envelope(), &[(1, &key), (2, &other)]);
+    state.accept(key.clone(), &passkey("p"), 0);
+    assert_eq!(state.sealed.len(), 1);
+    state.adopt(
+      1,
+      key.envelope(),
+      new.clone(),
+      &passkey("n"),
+      &replaced(&new, &[1, 2]),
+      5,
+    );
+    assert_eq!((state.open.len(), state.sealed.len()), (2, 0));
   }
 
   #[test]

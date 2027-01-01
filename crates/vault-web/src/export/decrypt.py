@@ -90,7 +90,7 @@ class DamagedKey(Exception):
 
 
 def box_key_from_passkey(envelope, passkey):
-    """The box key, or WrongKey; DamagedKey if the envelope itself is broken."""
+    """The box key, or WrongKey; DamagedKey only if the envelope itself is broken."""
     try:
         salt = base64.b64decode(envelope["salt"])
         m, t, p = int(envelope["m"]), int(envelope["t"]), int(envelope["p"])
@@ -105,13 +105,10 @@ def box_key_from_passkey(envelope, passkey):
             struct.pack(">I", p),
             salt,
         )
-        kek = argon2id(passkey, salt, m, t, p)
-    except WrongKey:
-        raise
-    except Exception:
+    except (KeyError, TypeError, ValueError, AttributeError, struct.error):
         raise DamagedKey() from None
-    if len(nonce) != 24:
-        raise DamagedKey()
+    # Errors from here on are what they say (memory, say), not a damaged key.
+    kek = argon2id(passkey, salt, m, t, p)
     return aead_open(kek, nonce, wrapped, aad)
 
 
@@ -147,15 +144,16 @@ def box_text(box, entries, damaged):
     return "\n".join(out) + "\n"
 
 
-def opens_with(box, box_uid, dek):
-    """Whether dek opens at least one item of the box, bound to box_uid."""
+def opened_by(box, box_uid, dek):
+    """How many items of the box dek opens, bound to box_uid."""
+    count = 0
     for item in box["items"]:
         try:
             open_item(item, dek, box_uid)
-            return True
+            count += 1
         except (WrongKey, ValueError, KeyError):
             pass
-    return False
+    return count
 
 
 def open_raw(path, key_files):
@@ -184,17 +182,24 @@ def open_raw_box(box, keys, worked):
     except (ValueError, KeyError, TypeError):
         # Missing or damaged: only a key file can open the box then.
         envelope, named = None, None
-    # The key file whose key opens the box: by the uid it names, or any that opens it.
-    found = None
-    for uid, dek in sorted(keys, key=lambda k: k[0] != named):
-        if opens_with(box, uid, dek):
-            found = (uid, dek)
-            break
-    if found is None and any(uid == named for uid, _ in keys):
+    total = len(box["items"])
+    # Among the key files, the one that opens the most of this box (an outdated one
+    # may still open an item or two restored from a backup).
+    found, best = None, 0
+    for uid, dek in keys:
+        count = opened_by(box, uid, dek)
+        if count > best:
+            found, best = (uid, dek), count
+    if found is not None and best < total:
+        print(
+            f"The key file opens {best} of {total} items of {box['name']}: it may be out of date.",
+            file=sys.stderr,
+        )
+    elif found is None and any(uid == named for uid, _ in keys):
         print(f"The key file for {box['name']} is out of date.", file=sys.stderr)
-    if found is None and envelope is not None:
+    if best < total and envelope is not None:
         dek = try_passkeys(box, envelope, worked)
-        if dek is not None:
+        if dek is not None and opened_by(box, named, dek) > best:
             found = (named, dek)
     if found is None:
         print(f"Skipped {box['name']}.", file=sys.stderr)
@@ -255,6 +260,9 @@ def try_passkeys(box, envelope, worked):
                 dek = box_key_from_passkey(envelope, passkey)
             except WrongKey:
                 print("That passkey doesn't open it.", file=sys.stderr)
+                continue
+            except UnicodeError:
+                print("That passkey couldn't be read as text. Type it again.", file=sys.stderr)
                 continue
             worked.insert(0, passkey)
             return dek

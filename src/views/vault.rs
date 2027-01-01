@@ -788,6 +788,12 @@ async fn key_file_notice(cx: &Cx) -> Result<impl View> {
                     "The passkey changed, so download a new one."
                 </span>
             </span>
+            <span class="kv-outdated">
+                <span class="font-medium">"Opened with an older key file. "</span>
+                <span class="text-muted-foreground">
+                    "Items saved since then only open with this box's passkey or its newest key file."
+                </span>
+            </span>
             <span class="kv-recovered">
                 <span class="font-medium">"Opened with a key file. "</span>
                 <span class="text-muted-foreground">
@@ -880,8 +886,11 @@ async fn open_panel(cx: &Cx) -> Result<impl View> {
     <div id="damaged" class="panel mt-10 max-w-md" hidden="">
         <div>
             <h2 class="font-display text-xl" data-title=""></h2>
-            <p class="mt-1.5 text-sm text-muted-foreground">
+            <p class="damaged-note mt-1.5 text-sm text-muted-foreground">
                 "These don't open with the key this box was opened with. They were damaged or changed outside of this app. A backup of the database, or an export, may still have them."
+            </p>
+            <p class="stale-key-note mt-1.5 text-sm text-muted-foreground">
+                "You opened this box with a key file from before its latest passkey, so these are most likely just newer than that file. Open the box with its passkey or newest key file to read them."
             </p>
         </div>
         <button

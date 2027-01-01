@@ -142,7 +142,8 @@ async fn load(id: i32, epoch: u32) {
 
 /// Try the passkeys waiting in line, one at a time: each takes a moment and 32 MiB.
 async fn work(epoch: u32) {
-  if with(|export| std::mem::replace(&mut export.working, true)) {
+  // From a dialog since closed: this one isn't its business.
+  if stale(epoch) || with(|export| std::mem::replace(&mut export.working, true)) {
     return;
   }
   loop {
@@ -271,7 +272,7 @@ fn render_row(id: i32) {
     let note = match &entry.state {
       RowState::Failed(message) => message.clone(),
       RowState::Skipped if entry.stored.is_none() => {
-        "It couldn't be read, so the zip won't have it at all.".to_owned()
+        "It wasn't read, so the zip won't have it at all.".to_owned()
       }
       _ => String::new(),
     };
@@ -354,7 +355,7 @@ fn render_footer() {
   let [ready, locked, skipped, empty, missing] = tally;
   let summary = if working && locked > 0 && ready + skipped + empty + missing == 0 {
     "Opening your boxes…".to_owned()
-  } else if ready + skipped + empty == 0 && missing > 0 {
+  } else if locked == 0 && ready + skipped + empty == 0 && missing > 0 {
     "None of your boxes could be read, so there's nothing to export. Try again.".to_owned()
   } else if locked > 0 {
     let (boxes, need) = if locked == 1 {

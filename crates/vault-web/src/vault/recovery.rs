@@ -60,14 +60,27 @@ fn open_revision() -> Result<String, &'static str> {
   })
 }
 
+/// Whether a key file may be saved for the open box. Not for one opened with a key
+/// file: its key is only as good as that file, and written down with today's revision
+/// an outdated file would pass for a current one.
+fn downloadable() -> Result<(), &'static str> {
+  open_revision()?;
+  if with(|state| state.read_only()) {
+    return Err(
+      "Opened with a key file: set a new passkey first, then download a key file for it.",
+    );
+  }
+  Ok(())
+}
+
 /// "Download key file…" in the box menu: explain first.
 pub fn ask() {
   if let Some(menu) = by_id("box-menu") {
     let _ = menu.hide_popover();
   }
-  match open_revision() {
+  match downloadable() {
     Err(message) => toast(message),
-    Ok(_) => {
+    Ok(()) => {
       if let Some(dialog) = dialog("key-file") {
         let _ = dialog.show_modal();
       }
@@ -117,8 +130,16 @@ KEEP IT SAFE
 
 /// "Download key file" in the dialog or the notice.
 pub fn save() {
+  if let Err(message) = downloadable() {
+    close_dialog("key-file");
+    toast(message);
+    return;
+  }
   let made = with(|state| {
-    let key = state.key.as_ref().filter(|_| !state.is_empty())?;
+    let key = state
+      .key
+      .as_ref()
+      .filter(|_| !state.is_empty() && !state.read_only())?;
     let revision = key.envelope_revision();
     let block = key_file::block(key.envelope().box_uid(), &revision, &key.dek);
     Some((state.box_id, revision, block))
@@ -175,7 +196,8 @@ pub fn passkey_changed(box_id: i32, old_revision: &str) {
 }
 
 /// Show the notice that fits the open box, if any: `new` (no key file saved yet),
-/// `stale` (the one saved no longer works) or `recovered` (opened with one).
+/// `stale` (the one saved no longer works), `recovered` (opened with one) or
+/// `outdated` (opened with one from before the latest passkey).
 pub fn render_notice() {
   let Some(notice) = by_id("key-file-notice") else {
     return;
@@ -185,6 +207,9 @@ pub fn render_notice() {
     if state.open.is_empty() && state.sealed.is_empty() {
       // Nothing saved with this key yet.
       return None;
+    }
+    if state.read_only() && state.key_file_stale {
+      return Some("outdated");
     }
     if state.read_only() {
       return Some("recovered");
@@ -238,8 +263,11 @@ pub fn picked(input: &HtmlInputElement) {
     match with(|state| state.accept_key_file(file, epoch)) {
       KeyFileOpened::Yes => {
         super::take_passkey("passkey");
-        // There is a key file for this key, so a new passkey makes it stale.
-        if let Ok(revision) = open_revision() {
+        // There is a key file for this key, so a new passkey makes it stale. Not for
+        // an outdated file: it isn't one for this key.
+        if let Ok(revision) = open_revision()
+          && !with(|state| state.key_file_stale)
+        {
           add_to(SAVED, &revision);
         }
         render();
@@ -267,7 +295,59 @@ pub fn picked(input: &HtmlInputElement) {
 
 #[cfg(test)]
 mod tests {
+  use std::rc::Rc;
+
+  use vault_core::api::{Item, Sealed};
+  use vault_core::crypto::v2::{self, BoxDek, KdfParams, Kek};
+  use zeroize::Zeroizing;
+
+  use super::super::state::{Entry, Key};
   use super::*;
+
+  /// An open box with one item; opened with a passkey or with a key file.
+  fn open_box(with_passkey: bool) {
+    let (dek, uid) = (BoxDek::new([1; 32]), v2::uid([2; 16]));
+    let envelope = v2::wrap_dek_checked(
+      &dek,
+      &Kek::new([3; 32]),
+      &uid,
+      KdfParams::default(),
+      [4; 16],
+      [5; 24],
+    );
+    let key = Key::new(dek, envelope.unwrap());
+    let item = Item {
+      id: 1,
+      sealed: Sealed {
+        item_uid: v2::uid([6; 16]),
+        payload: String::new(),
+      },
+      created_at: None,
+      updated_at: None,
+    };
+    with(|state| {
+      state.envelope = Some(key.envelope().clone());
+      state.open = vec![Entry {
+        item,
+        name: Zeroizing::new("n".to_owned()),
+        text: Zeroizing::new("t".to_owned()),
+        key: key.clone(),
+      }];
+      state.passkey = with_passkey.then(|| Rc::new(Zeroizing::new("p".to_owned())));
+      state.key = Some(key);
+    });
+  }
+
+  #[test]
+  fn no_key_file_is_written_for_a_box_opened_with_one() {
+    open_box(true);
+    assert!(downloadable().is_ok());
+    open_box(false);
+    assert!(
+      downloadable().is_err(),
+      "an outdated file would pass for a current one"
+    );
+  }
 
   #[test]
   fn a_key_file_reads_back_from_what_is_saved() {

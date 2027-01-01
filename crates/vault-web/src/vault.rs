@@ -612,7 +612,9 @@ fn render_counts() {
   }
   if let Some(page) = by_id("box") {
     // A new passkey lifts it, and only the counts are drawn again after that.
-    let _ = page.toggle_attribute_with_force("data-readonly", with(|state| state.read_only()));
+    let (read_only, stale) = with(|state| (state.read_only(), state.key_file_stale));
+    let _ = page.toggle_attribute_with_force("data-readonly", read_only);
+    let _ = page.toggle_attribute_with_force("data-stale-key", stale);
   }
   render_box_info();
   recovery::render_notice();
@@ -1307,7 +1309,11 @@ pub fn ask_rekey() {
   }
   let (is_open, sealed, is_empty) =
     with(|state| (state.key.is_some(), state.sealed.len(), state.is_empty()));
-  if is_empty {
+  if with(|state| state.key_file_stale) {
+    toast(
+      "This key file is older than the box's passkey. Open the box with its passkey or newest key file to change it.",
+    );
+  } else if is_empty {
     // Nothing is encrypted yet: just choose again.
     lock_by_hand();
   } else if !is_open {
